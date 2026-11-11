@@ -1,0 +1,17 @@
+.tools/
+.build/
+logs/
+playable/
+BanjoKazooie-Lighthouse/
+SuperMario64-Ghostship/
+Lighthouse-1.2.2/libultraship/
+Lighthouse-1.2.2/Torch/
+Lighthouse-1.2.2/build/
+__pycache__/
+*.o2r
+*.otr
+*.z64
+*.n64
+*.v64
+*.pdb
+*.obj

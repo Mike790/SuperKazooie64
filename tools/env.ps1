@@ -1,0 +1,16 @@
+$ErrorActionPreference = 'Stop'
+$taskRoot = Split-Path $PSScriptRoot -Parent
+$taskTools = Join-Path $taskRoot '.tools'
+$taskVC = Get-ChildItem "$taskTools\msvc\VC\Tools\MSVC" -Directory | Sort-Object Name -Descending | Select-Object -First 1
+$taskSDKRoot = Join-Path $taskTools 'msvc\Windows Kits\10'
+$taskSDK = Get-ChildItem "$taskSDKRoot\Include" -Directory | Sort-Object Name -Descending | Select-Object -First 1
+$env:PATH = "$taskVC\bin\Hostx64\x64;$taskSDKRoot\bin\$($taskSDK.Name)\x64;$taskTools\cmake-3.31.8-windows-x86_64\bin;$taskTools\ninja;$taskTools\python;$env:PATH"
+$env:INCLUDE = "$taskVC\include;$taskSDK\ucrt;$taskSDK\shared;$taskSDK\um;$taskSDK\winrt"
+$env:LIB = "$taskVC\lib\x64;$taskSDKRoot\Lib\$($taskSDK.Name)\ucrt\x64;$taskSDKRoot\Lib\$($taskSDK.Name)\um\x64"
+$env:WindowsSdkDir = "$taskSDKRoot\"
+$env:WindowsSDKVersion = "$($taskSDK.Name)\"
+$env:VCToolsInstallDir = "$taskVC\"
+$env:VSCMD_ARG_TGT_ARCH = 'x64'
+$env:VSCMD_ARG_HOST_ARCH = 'x64'
+$env:VCPKG_ROOT = "$taskTools\vcpkg"
+$env:VCPKG_KEEP_ENV_VARS = 'INCLUDE;LIB;PATH;WindowsSdkDir;WindowsSDKVersion;VCToolsInstallDir'
