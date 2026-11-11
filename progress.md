@@ -1,12 +1,16 @@
 # Super Kazooie 64 progress
 
+## 2026-11-11 · Private GitHub repository
+
+- Created the private `Mike790/SuperKazooie64` repository for source checkpoints. Use `codex/sm64-transplant` for the current development branch.
+- Installed game data, generated archives, builds, and saves stay in ignored local directories.
+
 ## 2026-11-11 · Larger maps and normal save startup
 
 - Extended the SM64 collision grid to cover Banjo's signed 16-bit map coordinates. The smoke test verified a floor at `(19000, 0, 19000)` and a clean rejection of a spawn outside the loaded floor.
 - Kept Lighthouse's button and stick locks in the input path, including its transition lock. The adapter hands control back to Lighthouse when SM64 cannot resolve a floor.
 - Verified Mario rendered after starting a fresh save and completing the original intro into Spiral Mountain. A separate fresh-save test with Lighthouse's Skip Spiral Mountain Tutorial setting enabled entered Gruntilda's Lair and rendered Mario there. The local prototype opens at file select.
 - A scripted warp from Spiral Mountain to Mumbo's Mountain rebuilt the collision data for the new map and reached its opening scene. Progression through the intervening doors and objectives still needs testing.
-- Source checkpoints are on `codex/sm64-transplant`. GitHub publishing is pending a repository destination. Installed assets, generated archives, builds, and saves live in ignored directories.
 
 ## 2026-11-11 · Mario renders in Spiral Mountain
 
