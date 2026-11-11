@@ -27,6 +27,12 @@ for path in files:
     data = path.read_text(encoding='utf-8-sig')
     if relative.as_posix() == 'include/macros.h':
         data = data.replace('API_EXTERN __declspec(dllexport)', 'API_EXTERN').replace('API_EXTERN __declspec(dllimport)', 'API_EXTERN')
+    if relative.as_posix() == 'src/engine/surface_collision.h':
+        # Banjo maps can exceed the original SM64 +/-8192 world boundary.
+        # Keep the imported queries and cell size, and extend the grid to s16 coordinates.
+        data = re.sub(r'^#define LEVEL_BOUNDARY_MAX .*$', '#define LEVEL_BOUNDARY_MAX SK64_WORLD_LIMIT',
+                      data, count=1, flags=re.M)
+        data = '#include "sk64.h"\n' + data
     # These are host plugin events, not Mario action logic. Keep vanilla branches active.
     if relative.as_posix() == 'src/game/game_values.h':
         data = data.replace('s32 game_value(s32 id, s32 vanilla);', 's32 game_value(s32 id, s32 vanilla);')

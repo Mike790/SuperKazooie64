@@ -26,7 +26,7 @@ dll.sk64_reset.argtypes = [c.c_float, c.c_float, c.c_float, c.c_int16]
 dll.sk64_tick.argtypes = [c.POINTER(Input), c.POINTER(State)]
 dll.sk64_sample_pose.argtypes = [c.POINTER(Joint), c.c_uint32, c.POINTER(Matrix)]
 dll.sk64_attack_at.argtypes = [c.POINTER(c.c_float)]
-assert dll.sk64_abi_version() == 1
+assert dll.sk64_abi_version() == 2
 assert dll.sk64_load_animations(str(root/'playable/mario-animations.bin').encode()) == 209
 floor = (Surface*2)()
 for s, vs in zip(floor, [[(-8000,0,-8000),(-8000,0,8000),(8000,0,8000)], [(-8000,0,-8000),(8000,0,8000),(8000,0,-8000)]]):
@@ -34,12 +34,12 @@ for s, vs in zip(floor, [[(-8000,0,-8000),(-8000,0,8000),(8000,0,8000)], [(-8000
 assert dll.sk64_set_surfaces(floor, 2) == 2
 def tick(x=0,y=0,buttons=0,water=-11000):
     state = State()
-    dll.sk64_tick(c.byref(Input(x,y,buttons,water)), c.byref(state))
+    assert dll.sk64_tick(c.byref(Input(x,y,buttons,water)), c.byref(state))
     assert all(math.isfinite(v) for v in [*state.position, *state.cameraPosition, *state.cameraFocus])
     assert 0 <= state.animation < 209, state.animation
     return state
 def reset():
-    dll.sk64_reset(0,0,0,0)
+    assert dll.sk64_reset(0,0,0,0)
     for _ in range(3): tick()
 report = {}
 reset()
@@ -99,5 +99,15 @@ tick(buttons=0x0002)
 for _ in range(15): after = tick()
 assert math.dist(before.cameraPosition, after.cameraPosition) > 100
 report['camera_c_left_displacement'] = math.dist(before.cameraPosition, after.cameraPosition)
+
+for surface in floor:
+    for vertex in surface.vertices:
+        vertex[0] += 19000
+        vertex[2] += 19000
+assert dll.sk64_set_surfaces(floor, 2) == 2
+assert not dll.sk64_reset(0,0,0,0)
+assert dll.sk64_reset(19000,0,19000,0)
+assert tick().grounded
+report['extended_map_floor'] = [19000, 0, 19000]
 print(json.dumps(report, indent=2))
 (root/'logs/sm64-smoke-results.json').write_text(json.dumps(report, indent=2))

@@ -24,7 +24,7 @@ add_library(SK64Mario SHARED
     host_memory.c
 )
 target_include_directories(SK64Mario PRIVATE
-    compat "${GS}" "${GS}/include" "${GS}/src" "${GS}/src/game"
+    "${CMAKE_CURRENT_SOURCE_DIR}" compat "${GS}" "${GS}/include" "${GS}/src" "${GS}/src/game"
     "${LUS}/include" "${LUS}/include/libultraship")
 target_compile_definitions(SK64Mario PRIVATE SK64_BUILD VERSION_US=1 ENABLE_RUMBLE=0 F3DEX_GBI_2=1 GBI_FLOATS=1 _LANGUAGE_C _USE_MATH_DEFINES _CRT_SECURE_NO_WARNINGS)
 target_compile_options(SK64Mario PRIVATE /O2 /Gy /wd4244 /wd4305 /wd4267 /wd4018)

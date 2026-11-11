@@ -9,7 +9,10 @@ try {
     if ($LASTEXITCODE) { throw 'Extracting local SM64 assets failed.' }
     python tools/extract_mario_model.py
     if ($LASTEXITCODE) { throw 'Extracting the local Mario model failed.' }
-    cmake -S Lighthouse-1.2.2 -B .build/lighthouse -DSK64_TRANSPLANT=ON
+    cmake -S Lighthouse-1.2.2 -B .build/lighthouse -G Ninja -DCMAKE_BUILD_TYPE=Release `
+        "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" `
+        -DVCPKG_TARGET_TRIPLET=x64-windows-static -DVCPKG_HOST_TRIPLET=x64-windows-static `
+        -DSK64_TRANSPLANT=ON
     if ($LASTEXITCODE) { throw 'Configuring Lighthouse failed.' }
     cmake --build .build/lighthouse --config Release
     if ($LASTEXITCODE) { throw 'Building Lighthouse failed.' }

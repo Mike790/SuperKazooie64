@@ -35,4 +35,22 @@ The installed game archives and saves are private local inputs. They are exclude
 
 ## Validation status
 
-Implementation in progress. No playable mashup or exact behavioral parity has been validated yet.
+See [progress.md](../progress.md) for verified milestones and open gameplay work.
+
+## Build the Windows prototype
+
+The staging script uses the local toolchain configured by `tools/env.ps1`. It expects MSVC and the Windows SDK, CMake, Ninja, Python, and vcpkg under `.tools`. Restore the pinned libultraship and Torch checkouts in the paths listed above and initialize their nested submodules. Keep the locally installed games in `BanjoKazooie-Lighthouse` and `SuperMario64-Ghostship`.
+
+```powershell
+.\tools\stage_playable.ps1
+Start-Process .\playable\Lighthouse.exe -WorkingDirectory .\playable
+```
+
+The staging script builds Lighthouse with `SK64_TRANSPLANT` enabled, extracts the original Mario model and animations, and converts the legacy Banjo soundfonts when necessary. The staged build has its own saves and configuration under `playable`.
+
+```powershell
+. .\tools\env.ps1
+cmake -S sm64 -B .build/sm64 -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build .build/sm64
+python tests/sm64_smoke.py
+```

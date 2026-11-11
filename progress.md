@@ -1,9 +1,17 @@
 # Super Kazooie 64 progress
 
+## 2026-11-11 · Larger maps and normal save startup
+
+- Extended the SM64 collision grid to cover Banjo's signed 16-bit map coordinates. The smoke test verified a floor at `(19000, 0, 19000)` and a clean rejection of a spawn outside the loaded floor.
+- Kept Lighthouse's button and stick locks in the input path, including its transition lock. The adapter hands control back to Lighthouse when SM64 cannot resolve a floor.
+- Verified Mario rendered after starting a fresh save and completing the original intro into Spiral Mountain. A separate fresh-save test with Lighthouse's Skip Spiral Mountain Tutorial setting enabled entered Gruntilda's Lair and rendered Mario there. The local prototype opens at file select.
+- A scripted warp from Spiral Mountain to Mumbo's Mountain rebuilt the collision data for the new map and reached its opening scene. Progression through the intervening doors and objectives still needs testing.
+- Source checkpoints are on `codex/sm64-transplant`. GitHub publishing is pending a repository destination. Installed assets, generated archives, builds, and saves live in ignored directories.
+
 ## 2026-11-11 · Mario renders in Spiral Mountain
 
 - Extracted the original high-poly Mario model, its textures and lights, and the 20-joint skeleton from the installed Ghostship archive. Lighthouse now draws Mario with poses sampled from the imported SM64 animations.
-- Connected the original SM64 attack classification to Banjo hitbox categories. Ground pounds reach the host's Beak Buster handlers. Enemy and switch behavior still needs in-game testing.
+- Connected the original SM64 attack classification to Banjo hitbox categories, including the Beak Buster category for ground pounds. Enemy and switch behavior still needs in-game testing.
 - Fed SM64's field-of-view updates into Lighthouse. A sight-line check pulls the camera in when Banjo map geometry blocks Lakitu's view. The camera can get close to Mario near walls.
 - The direct-boot Spiral Mountain test displayed Mario and exercised running, jumping, ground pounding, and a C-left camera input. The test recorded original SM64 action and animation frames in the live map.
 - Run `tools/stage_playable.ps1` from the prepared workspace to build and stage the prototype. The local launcher is `playable/Lighthouse.exe`. Rendering currently uses the default cap, face, and hand branches. Dynamic platforms, cross-map progression, and exact behavioral parity remain open.

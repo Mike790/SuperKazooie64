@@ -11,13 +11,14 @@
 #include "core1/joy.h"
 #include "core2/core2.h"
 #include "core2/ba/physics.h"
+#include "core2/gc/transition.h"
 #include "core2/yaw.h"
 #include "functions.h"
 #include "port/SK64Player.h"
 #include "sk64.h"
 
 // Match the signed-short spatial queries in the imported SM64 engine.
-enum { WORLD_LIMIT = 8192, NO_WATER = -11000 };
+enum { NO_WATER = -11000 };
 static const double kTick = 1.0 / 30.0;
 static SK64State sMario;
 static bool sMapLoaded;
@@ -99,6 +100,30 @@ static float waterHeight(float position[3]) {
     return hit && (hit->flags & 0x001e0000) ? end[1] : NO_WATER;
 }
 
+static SK64Input readMarioInput(void) {
+    static const struct {
+        s32 hostButton;
+        u16 n64Button;
+    } buttons[] = {
+        {BUTTON_A, A_BUTTON}, {BUTTON_B, B_BUTTON}, {BUTTON_Z, Z_TRIG}, {BUTTON_R, R_TRIG},
+        {BUTTON_C_LEFT, L_CBUTTONS}, {BUTTON_C_RIGHT, R_CBUTTONS},
+        {BUTTON_C_UP, U_CBUTTONS}, {BUTTON_C_DOWN, D_CBUTTONS}
+    };
+    SK64Input input = {0};
+    if (gctransition_8030BDC0()) return input;
+
+    const OSContPad *pad = joy_getInputsPrimary();
+    // Use the unscaled analog signal when Lighthouse permits stick input.
+    if (bastick_getX() != 0 || bastick_getY() != 0) {
+        input.stickX = pad->stick_x;
+        input.stickY = pad->stick_y;
+    }
+    for (size_t i = 0; i < sizeof(buttons) / sizeof(*buttons); ++i) {
+        if (bakey_held(buttons[i].hostButton)) input.buttons |= buttons[i].n64Button;
+    }
+    return input;
+}
+
 bool sk64Player_update(void) {
     if (getGameMode() != GAME_MODE_3_NORMAL || bs_getState() != BS_1_IDLE) {
         sActive = false;
@@ -113,10 +138,6 @@ bool sk64Player_update(void) {
 
     float position[3];
     playerPosition_get(position);
-    if (fabsf(position[0]) >= WORLD_LIMIT || fabsf(position[2]) >= WORLD_LIMIT) {
-        sActive = false;
-        return false;
-    }
     if (!sMapLoaded) {
         sMapLoaded = loadMapSurfaces();
         if (!sMapLoaded) return false;
@@ -125,7 +146,11 @@ bool sk64Player_update(void) {
     // Entrances, scripted events, and teleports can move the host player directly.
     bool starting = !sActive || memcmp(position, sMario.position, sizeof(position)) != 0;
     if (starting) {
-        sk64_reset(position[0], position[1], position[2], (s16)(s32)(yaw_get() * (65536.0f / 360.0f)));
+        s16 angle = (s16)(s32)(yaw_get() * (65536.0f / 360.0f));
+        if (!sk64_reset(position[0], position[1], position[2], angle)) {
+            sActive = false;
+            return false;
+        }
         sAccumulator = kTick;
         sPendingPresses = 0;
         sPreviousButtons = 0;
@@ -134,16 +159,16 @@ bool sk64Player_update(void) {
     }
     sActive = true;
 
-    const OSContPad *pad = joy_getInputsPrimary();
-    SK64Input input = {
-        .stickX = pad->stick_x, .stickY = pad->stick_y, .buttons = pad->button
-    };
+    SK64Input input = readMarioInput();
     sPendingPresses |= input.buttons & ~sPreviousButtons;
     sPreviousButtons = input.buttons;
     while (sAccumulator >= kTick) {
         input.waterHeight = waterHeight(position);
         input.buttons = sPreviousButtons | sPendingPresses;
-        sk64_tick(&input, &sMario);
+        if (!sk64_tick(&input, &sMario)) {
+            sActive = false;
+            return false;
+        }
         memcpy(position, sMario.position, sizeof(position));
         sPendingPresses = 0;
         sAccumulator -= kTick;
@@ -166,7 +191,9 @@ bool sk64Player_getGrounded(bool *grounded) {
 
 bool sk64Player_getHitbox(ActorMarker *marker, enum hitbox_e *hitbox) {
     if (!sActive) return false;
-    float defaultTarget[] = {sMario.position[0], sMario.position[1], sMario.position[2]};
+    float angle = sMario.faceAngle[1] * (6.28318530718f / 65536.0f);
+    float defaultTarget[] = {sMario.position[0] + sinf(angle), sMario.position[1],
+                             sMario.position[2] + cosf(angle)};
     Actor *actor = marker ? marker_getActor(marker) : NULL;
     switch (sk64_attack_at(actor ? actor->position : defaultTarget)) {
         case SK64_ATTACK_STRIKE: *hitbox = HITBOX_4_CLAW; break;

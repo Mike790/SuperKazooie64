@@ -3,6 +3,8 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+#define SK64_WORLD_LIMIT 32768
 #ifdef SK64_BUILD
 #define SK64_API __declspec(dllexport)
 #else
@@ -45,8 +47,8 @@ typedef enum {
 SK64_API unsigned sk64_abi_version(void);
 SK64_API int sk64_load_animations(const char* filename);
 SK64_API int sk64_set_surfaces(const SK64Surface*, uint32_t count);
-SK64_API void sk64_reset(float x, float y, float z, int16_t yaw);
-SK64_API void sk64_tick(const SK64Input*, SK64State*);
+SK64_API int sk64_reset(float x, float y, float z, int16_t yaw);
+SK64_API int sk64_tick(const SK64Input*, SK64State*);
 SK64_API void sk64_set_health(int16_t health);
 SK64_API void sk64_set_action(uint32_t action);
 SK64_API int sk64_sample_pose(const SK64Joint* joints, uint32_t count, float matrices[][4][4]);

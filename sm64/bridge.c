@@ -17,7 +17,7 @@
 #include "engine/graph_node.h"
 
 /* The public interface will expose plain values only; no game-specific ABI leaks. */
-__declspec(dllexport) unsigned sk64_abi_version(void) { return 1; }
+__declspec(dllexport) unsigned sk64_abi_version(void) { return 2; }
 
 struct MarioState gMarioStates[1];
 struct MarioState* gMarioState = gMarioStates;
@@ -98,8 +98,27 @@ int sk64_load_animations(const char* filename) {
     return count;
 }
 
+typedef struct {
+    int minX, maxX, minZ, maxZ;
+} SurfaceCells;
+
+static SurfaceCells surface_cells(const struct Surface* surface) {
+    const int margin = 50;
+    int minX = min(surface->vertex1[0], min(surface->vertex2[0], surface->vertex3[0]));
+    int maxX = max(surface->vertex1[0], max(surface->vertex2[0], surface->vertex3[0]));
+    int minZ = min(surface->vertex1[2], min(surface->vertex2[2], surface->vertex3[2]));
+    int maxZ = max(surface->vertex1[2], max(surface->vertex2[2], surface->vertex3[2]));
+    SurfaceCells cells = {
+        max(0, (minX + LEVEL_BOUNDARY_MAX - margin - 1) / CELL_SIZE),
+        min(NUM_CELLS - 1, (maxX + LEVEL_BOUNDARY_MAX + margin) / CELL_SIZE),
+        max(0, (minZ + LEVEL_BOUNDARY_MAX - margin - 1) / CELL_SIZE),
+        min(NUM_CELLS - 1, (maxZ + LEVEL_BOUNDARY_MAX + margin) / CELL_SIZE)
+    };
+    return cells;
+}
+
 int sk64_set_surfaces(const SK64Surface* input, uint32_t count) {
-    if (count > 200000) return 0;
+    if (count > 200000 || (count && !input)) return 0;
     /* Worst case every triangle touches all cells; allocate only actual memberships. */
     struct Surface* surfaces = calloc(count ? count : 1, sizeof(*surfaces));
     if (!surfaces) return 0;
@@ -121,14 +140,8 @@ int sk64_set_surfaces(const SK64Surface* input, uint32_t count) {
         dst->lowerY = (s16)(fminf(src->vertices[0][1], fminf(src->vertices[1][1], src->vertices[2][1])) - 5);
         dst->upperY = (s16)(fmaxf(src->vertices[0][1], fmaxf(src->vertices[1][1], src->vertices[2][1])) + 5);
         if (fabsf(dst->normal.y) <= .01f && fabsf(dst->normal.x) > .707f) dst->flags |= SURFACE_FLAG_X_PROJECTION;
-        for (int z = 0; z < NUM_CELLS; z++) for (int x = 0; x < NUM_CELLS; x++) {
-            float lx = x*CELL_SIZE - LEVEL_BOUNDARY_MAX - 50, lz = z*CELL_SIZE - LEVEL_BOUNDARY_MAX - 50;
-            if (fmaxf(src->vertices[0][0], fmaxf(src->vertices[1][0], src->vertices[2][0])) < lx ||
-                fminf(src->vertices[0][0], fminf(src->vertices[1][0], src->vertices[2][0])) > lx+CELL_SIZE+100 ||
-                fmaxf(src->vertices[0][2], fmaxf(src->vertices[1][2], src->vertices[2][2])) < lz ||
-                fminf(src->vertices[0][2], fminf(src->vertices[1][2], src->vertices[2][2])) > lz+CELL_SIZE+100) continue;
-            memberships++;
-        }
+        SurfaceCells cells = surface_cells(dst);
+        memberships += (size_t)(cells.maxX - cells.minX + 1) * (cells.maxZ - cells.minZ + 1);
     }
     struct SurfaceNode* nodes = calloc(memberships ? memberships : 1, sizeof(*nodes));
     if (!surfaces || !nodes) { free(surfaces); free(nodes); return 0; }
@@ -139,24 +152,26 @@ int sk64_set_surfaces(const SK64Surface* input, uint32_t count) {
     for (uint32_t i = 0; i < count; i++) {
         struct Surface* s = &surfaces[i];
         if (s->normal.x == 0 && s->normal.y == 0 && s->normal.z == 0) continue;
-        int kind = s->normal.y > .01f ? 0 : s->normal.y < -.01f ? 1 : 2;
-        int sort = kind == 0 ? 1 : kind == 1 ? -1 : 0;
-        float minX = fminf(s->vertex1[0], fminf(s->vertex2[0], s->vertex3[0]));
-        float maxX = fmaxf(s->vertex1[0], fmaxf(s->vertex2[0], s->vertex3[0]));
-        float minZ = fminf(s->vertex1[2], fminf(s->vertex2[2], s->vertex3[2]));
-        float maxZ = fmaxf(s->vertex1[2], fmaxf(s->vertex2[2], s->vertex3[2]));
-        for (int z = 0; z < NUM_CELLS; z++) for (int x = 0; x < NUM_CELLS; x++) {
-            float lx = x*CELL_SIZE-LEVEL_BOUNDARY_MAX-50, lz = z*CELL_SIZE-LEVEL_BOUNDARY_MAX-50;
-            if (maxX < lx || minX > lx+CELL_SIZE+100 || maxZ < lz || minZ > lz+CELL_SIZE+100) continue;
-            struct SurfaceNode* list = &gStaticSurfacePartition[z][x][kind];
-            while (list->next && (s16)(s->vertex1[1]*sort) <= (s16)(list->next->surface->vertex1[1]*sort)) list = list->next;
-            nodes[next].surface = s; nodes[next].next = list->next; list->next = &nodes[next++];
+        int kind = s->normal.y > .01f ? SPATIAL_PARTITION_FLOORS :
+            s->normal.y < -.01f ? SPATIAL_PARTITION_CEILS : SPATIAL_PARTITION_WALLS;
+        int sort = kind == SPATIAL_PARTITION_FLOORS ? 1 : kind == SPATIAL_PARTITION_CEILS ? -1 : 0;
+        SurfaceCells cells = surface_cells(s);
+        for (int z = cells.minZ; z <= cells.maxZ; z++) {
+            for (int x = cells.minX; x <= cells.maxX; x++) {
+                struct SurfaceNode* list = &gStaticSurfacePartition[z][x][kind];
+                while (list->next && s->vertex1[1]*sort <= list->next->surface->vertex1[1]*sort) list = list->next;
+                nodes[next].surface = s;
+                nodes[next].next = list->next;
+                list->next = &nodes[next++];
+            }
         }
     }
     return count;
 }
 
-void sk64_reset(float x, float y, float z, int16_t yaw) {
+int sk64_reset(float x, float y, float z, int16_t yaw) {
+    if (!isfinite(x) || !isfinite(y) || !isfinite(z) || fabsf(x) >= SK64_WORLD_LIMIT ||
+        fabsf(z) >= SK64_WORLD_LIMIT || y < INT16_MIN || y > INT16_MAX) return 0;
     memset(gMarioState, 0, sizeof(*gMarioState));
     memset(gMarioObject, 0, sizeof(*gMarioObject));
     memset(gControllers, 0, sizeof(gControllers));
@@ -167,12 +182,14 @@ void sk64_reset(float x, float y, float z, int16_t yaw) {
     vec3s_set(gMarioSpawnInfo->startAngle, 0, yaw, 0);
     vec3f_set(gMarioObject->header.gfx.scale, 1, 1, 1);
     init_mario_from_save_file(); init_mario();
-    vec3f_set(gMarioState->pos, x, y, z);
+    if (!gMarioState->floor) return 0;
+    vec3f_set(gMarioState->pos, x, fmaxf(y, gMarioState->floorHeight), z);
     reset_camera(&sCamera);
     update_camera(&sCamera);
+    return 1;
 }
 
-void sk64_tick(const SK64Input* input, SK64State* output) {
+int sk64_tick(const SK64Input* input, SK64State* output) {
     struct Controller* c = gPlayer1Controller;
     c->buttonPressed = input->buttons & ~c->buttonDown; c->buttonDown = input->buttons;
     c->rawStickX = input->stickX; c->rawStickY = input->stickY;
@@ -181,6 +198,7 @@ void sk64_tick(const SK64Input* input, SK64State* output) {
     gGlobalTimer++; gAreaUpdateCounter++;
     gCurrentObject = gMarioObject;
     execute_mario_action(gMarioObject);
+    if (!gMarioState->floor) return 0;
     struct AnimInfo* a = &gMarioObject->header.gfx.animInfo;
     if (a->curAnim) { a->animFrame = geo_update_animation_frame(a, &a->animFrameAccelAssist); a->animTimer = gAreaUpdateCounter; }
     gMarioObject->oPosX = gMarioState->pos[0]; gMarioObject->oPosY = gMarioState->pos[1]; gMarioObject->oPosZ = gMarioState->pos[2];
@@ -198,6 +216,7 @@ void sk64_tick(const SK64Input* input, SK64State* output) {
     output->grounded = gMarioState->pos[1] <= gMarioState->floorHeight + 0.1f;
     output->attack = !!(gMarioState->flags & (MARIO_PUNCHING | MARIO_KICKING | MARIO_TRIPPING));
     output->forwardVelocity = gMarioState->forwardVel;
+    return 1;
 }
 void sk64_set_health(int16_t health) { gMarioState->health = health; }
 void sk64_set_action(uint32_t action) { set_mario_action(gMarioState, action, 0); }
