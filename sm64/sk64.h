@@ -15,6 +15,10 @@ typedef struct {
     uint16_t terrain;
 } SK64Surface;
 typedef struct {
+    int16_t translation[3];
+    int16_t parent;
+} SK64Joint;
+typedef struct {
     int16_t stickX, stickY;
     uint16_t buttons;
     float waterHeight;
@@ -30,6 +34,14 @@ typedef struct {
     float forwardVelocity;
 } SK64State;
 
+typedef enum {
+    SK64_ATTACK_NONE,
+    SK64_ATTACK_STRIKE,
+    SK64_ATTACK_GROUND_POUND,
+    SK64_ATTACK_FAST,
+    SK64_ATTACK_STOMP
+} SK64Attack;
+
 SK64_API unsigned sk64_abi_version(void);
 SK64_API int sk64_load_animations(const char* filename);
 SK64_API int sk64_set_surfaces(const SK64Surface*, uint32_t count);
@@ -37,6 +49,8 @@ SK64_API void sk64_reset(float x, float y, float z, int16_t yaw);
 SK64_API void sk64_tick(const SK64Input*, SK64State*);
 SK64_API void sk64_set_health(int16_t health);
 SK64_API void sk64_set_action(uint32_t action);
+SK64_API int sk64_sample_pose(const SK64Joint* joints, uint32_t count, float matrices[][4][4]);
+SK64_API SK64Attack sk64_attack_at(const float position[3]);
 #ifdef __cplusplus
 }
 #endif

@@ -1,5 +1,13 @@
 # Super Kazooie 64 progress
 
+## 2026-11-11 · Mario renders in Spiral Mountain
+
+- Extracted the original high-poly Mario model, its textures and lights, and the 20-joint skeleton from the installed Ghostship archive. Lighthouse now draws Mario with poses sampled from the imported SM64 animations.
+- Connected the original SM64 attack classification to Banjo hitbox categories. Ground pounds reach the host's Beak Buster handlers. Enemy and switch behavior still needs in-game testing.
+- Fed SM64's field-of-view updates into Lighthouse. A sight-line check pulls the camera in when Banjo map geometry blocks Lakitu's view. The camera can get close to Mario near walls.
+- The direct-boot Spiral Mountain test displayed Mario and exercised running, jumping, ground pounding, and a C-left camera input. The test recorded original SM64 action and animation frames in the live map.
+- Run `tools/stage_playable.ps1` from the prepared workspace to build and stage the prototype. The local launcher is `playable/Lighthouse.exe`. Rendering currently uses the default cap, face, and hand branches. Dynamic platforms, cross-map progression, and exact behavioral parity remain open.
+
 ## 2026-11-11 · Spiral Mountain movement and camera integration
 
 - Built Lighthouse with the SM64 adapter enabled. The adapter imports static Banjo map triangles, steps Mario at 30 Hz, and feeds Lakitu's position and focus into Lighthouse's dynamic viewport. Lighthouse retains control of attract demos and non-idle scripted player states.

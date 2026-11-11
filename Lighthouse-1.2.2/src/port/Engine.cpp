@@ -13,6 +13,9 @@
 #include <fast/Fast3dWindow.h>
 #include <fast/interpreter.h>
 #include "fast/resource/ResourceType.h"
+#ifdef SK64_TRANSPLANT
+#include "fast/resource/factory/LightFactory.h"
+#endif
 #include <fast/resource/factory/DisplayListFactory.h>
 #include <fast/resource/factory/TextureFactory.h>
 #include <fast/resource/factory/MatrixFactory.h>
@@ -223,6 +226,10 @@ static void RegisterResourceFactories(const std::shared_ptr<Ship::ResourceLoader
     loader->RegisterResourceFactory(std::make_shared<Fast::ResourceFactoryXMLDisplayListV0>(), RESOURCE_FORMAT_XML,
                                     "DisplayList", static_cast<uint32_t>(Fast::ResourceType::DisplayList), 0);
 
+#ifdef SK64_TRANSPLANT
+    loader->RegisterResourceFactory(std::make_shared<Fast::ResourceFactoryBinaryLightV0>(), RESOURCE_FORMAT_BINARY,
+                                    "Light", static_cast<uint32_t>(Fast::ResourceType::Light), 0);
+#endif
     loader->RegisterResourceFactory(std::make_shared<Fast::ResourceFactoryBinaryMatrixV0>(), RESOURCE_FORMAT_BINARY,
                                     "Matrix", static_cast<uint32_t>(Fast::ResourceType::Matrix), 0);
 
@@ -290,6 +297,13 @@ void GameEngine::FinishInit() {
         }
     }
     romArchive = nullptr;
+
+#ifdef SK64_TRANSPLANT
+    const auto marioArchive = Ship::Context::LocateFileAcrossAppDirs("sk64-mario.o2r");
+    if (std::filesystem::exists(marioArchive)) {
+        context->GetResourceManager()->GetArchiveManager()->AddArchive(marioArchive);
+    }
+#endif
 
     const std::string patches_path = Ship::Context::GetPathRelativeToAppDirectory("mods");
     if (!patches_path.empty() && !std::filesystem::exists(patches_path)) {

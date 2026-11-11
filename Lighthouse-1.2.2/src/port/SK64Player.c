@@ -4,6 +4,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <fast/ucodehandlers.h>
+#include <libultraship/bridge/resourcebridge.h>
 #include "bk_time.h"
 #include "core1/core1.h"
 #include "core1/joy.h"
@@ -22,11 +24,14 @@ static bool sMapLoaded;
 static bool sActive;
 static bool sAnimationLoadAttempted;
 static bool sAnimationsLoaded;
+static bool sCameraFovApplied;
+static float sHostCameraFov;
 static double sAccumulator;
 static u16 sPendingPresses;
 static u16 sPreviousButtons;
 
 void sk64Player_reset(void) {
+    sk64Player_restoreCameraFov();
     sMapLoaded = false;
     sActive = false;
 }
@@ -159,14 +164,136 @@ bool sk64Player_getGrounded(bool *grounded) {
     return true;
 }
 
+bool sk64Player_getHitbox(ActorMarker *marker, enum hitbox_e *hitbox) {
+    if (!sActive) return false;
+    float defaultTarget[] = {sMario.position[0], sMario.position[1], sMario.position[2]};
+    Actor *actor = marker ? marker_getActor(marker) : NULL;
+    switch (sk64_attack_at(actor ? actor->position : defaultTarget)) {
+        case SK64_ATTACK_STRIKE: *hitbox = HITBOX_4_CLAW; break;
+        case SK64_ATTACK_GROUND_POUND: *hitbox = HITBOX_1_BEAK_BUSTER; break;
+        case SK64_ATTACK_FAST: *hitbox = HITBOX_2_BEAK_BARGE; break;
+        case SK64_ATTACK_STOMP: *hitbox = HITBOX_A_FAST_FALLING; break;
+        default: *hitbox = HITBOX_0_NONE; break;
+    }
+    return true;
+}
+
 bool sk64Player_applyCamera(void) {
     if (!sActive) return false;
-    float x = sMario.cameraFocus[0] - sMario.cameraPosition[0];
-    float y = sMario.cameraFocus[1] - sMario.cameraPosition[1];
-    float z = sMario.cameraFocus[2] - sMario.cameraPosition[2];
+    float eye[3], focus[3], normal[3];
+    memcpy(eye, sMario.cameraPosition, sizeof(eye));
+    memcpy(focus, sMario.cameraFocus, sizeof(focus));
+    // Lakitu computes the desired view. The host checks the entire sight line
+    // for Banjo map geometry that can sit between Lakitu and the player.
+    if (mapModel_intersectLine(focus, eye, normal, 0x005e0000)) {
+        float distance = ml_vec3f_distance(eye, focus);
+        if (distance > 1.0f) {
+            float fraction = fmaxf(1.0f, distance - 25.0f) / distance;
+            for (int axis = 0; axis < 3; ++axis) eye[axis] = focus[axis] + fraction * (eye[axis] - focus[axis]);
+        }
+    }
+    float x = focus[0] - eye[0];
+    float y = focus[1] - eye[1];
+    float z = focus[2] - eye[2];
     const float toDegrees = 57.2957795f;
-    viewport_setPosition_vec3f(sMario.cameraPosition);
+    viewport_setPosition_vec3f(eye);
     viewport_setRotation_f3(atan2f(y, hypotf(x, z)) * toDegrees, atan2f(-x, -z) * toDegrees, 0.0f);
+    if (!sCameraFovApplied) {
+        sHostCameraFov = viewport_getFOVy();
+        sCameraFovApplied = true;
+    }
+    viewport_setFOVy(sMario.cameraFov);
+    return true;
+}
+
+void sk64Player_restoreCameraFov(void) {
+    if (sCameraFovApplied) {
+        viewport_setFOVy(sHostCameraFov);
+        sCameraFovApplied = false;
+    }
+}
+
+enum { MARIO_JOINT_COUNT = 20, MAX_MARIO_DRAWS = 32 };
+typedef struct {
+    s16 joint;
+    u64 resource;
+} MarioDraw;
+
+static SK64Joint sJoints[MARIO_JOINT_COUNT];
+static MarioDraw sDraws[MAX_MARIO_DRAWS];
+static u32 sDrawCount;
+static bool sModelLoadAttempted;
+
+static void loadMarioModel(void) {
+    FILE *model = fopen("mario-model.bin", "rb");
+    if (!model) return;
+    char magic[8];
+    u32 jointCount, drawCount;
+    if (fread(magic, 1, sizeof(magic), model) == sizeof(magic) &&
+        memcmp(magic, "SK64MD01", sizeof(magic)) == 0 &&
+        fread(&jointCount, sizeof(jointCount), 1, model) == 1 && jointCount == MARIO_JOINT_COUNT &&
+        fread(&drawCount, sizeof(drawCount), 1, model) == 1 && drawCount <= MAX_MARIO_DRAWS &&
+        fread(sJoints, sizeof(*sJoints), jointCount, model) == jointCount) {
+        for (u32 i = 0; i < drawCount; ++i) {
+            s16 joint;
+            u16 layer;
+            u64 resource;
+            if (fread(&joint, sizeof(joint), 1, model) != 1 || joint < 0 || joint >= MARIO_JOINT_COUNT ||
+                fread(&layer, sizeof(layer), 1, model) != 1 || layer != 1 ||
+                fread(&resource, sizeof(resource), 1, model) != 1) {
+                fclose(model);
+                return;
+            }
+            sDraws[i] = (MarioDraw){joint, resource};
+        }
+        sDrawCount = drawCount;
+    }
+    fclose(model);
+}
+
+static void setMicrocode(Gfx **gfx, UcodeHandlers microcode) {
+    // Fast3D recognizes the F3DEX2 load opcode in any current microcode.
+    (*gfx)->words.w0 = 0xdd000000 | microcode;
+    (*gfx)->words.w1 = 0;
+    ++*gfx;
+}
+
+bool sk64Player_draw(Gfx **gfx, Mtx **mtx) {
+    if (!sActive) return false;
+    if (!sModelLoadAttempted) {
+        sModelLoadAttempted = true;
+        loadMarioModel();
+    }
+    if (!sDrawCount) return false;
+
+    Gfx *parts[MAX_MARIO_DRAWS];
+    for (u32 i = 0; i < sDrawCount; ++i) {
+        parts[i] = ResourceGetDataByCrc(sDraws[i].resource);
+        if (!parts[i]) return false;
+    }
+    float matrices[MARIO_JOINT_COUNT][4][4];
+    if (!sk64_sample_pose(sJoints, MARIO_JOINT_COUNT, matrices)) return false;
+
+    float camera[3];
+    viewport_getPosition_vec3f(camera);
+    gDPPipeSync((*gfx)++);
+    gDPSetCycleType((*gfx)++, G_CYC_1CYCLE);
+    gDPSetRenderMode((*gfx)++, G_RM_AA_ZB_OPA_SURF, G_RM_AA_ZB_OPA_SURF2);
+    setMicrocode(gfx, ucode_f3d);
+    gSPClearGeometryMode((*gfx)++, G_FOG | G_CULL_FRONT);
+    gSPSetGeometryMode((*gfx)++, G_ZBUFFER | G_SHADE | G_SHADING_SMOOTH | G_LIGHTING | G_CULL_BACK);
+    for (u32 i = 0; i < MARIO_JOINT_COUNT; ++i) {
+        for (int axis = 0; axis < 3; ++axis) matrices[i][3][axis] -= camera[axis];
+    }
+    for (u32 i = 0; i < sDrawCount; ++i) {
+        float (*matrix)[4] = matrices[sDraws[i].joint];
+        core1_7F60_guMtxF2L(matrix, *mtx);
+        gSPMatrix((*gfx)++, (*mtx)++, G_MTX_LOAD | G_MTX_MODELVIEW | (i == 0 ? G_MTX_PUSH : G_MTX_NOPUSH));
+        gSPDisplayList((*gfx)++, parts[i]);
+    }
+    gSPPopMatrix((*gfx)++, G_MTX_MODELVIEW);
+    gDPPipeSync((*gfx)++);
+    setMicrocode(gfx, ucode_f3dex);
     return true;
 }
 #endif

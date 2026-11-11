@@ -3,6 +3,7 @@ import ctypes as c
 from pathlib import Path
 import json
 import math
+import struct
 
 root = Path(__file__).resolve().parent.parent
 class Surface(c.Structure):
@@ -15,11 +16,16 @@ class State(c.Structure):
                 ('animation', c.c_int16), ('animationFrame', c.c_int16), ('action', c.c_uint32),
                 ('flags', c.c_uint32), ('particles', c.c_uint32), ('health', c.c_int16),
                 ('grounded', c.c_uint8), ('attack', c.c_uint8), ('forwardVelocity', c.c_float)]
+class Joint(c.Structure):
+    _fields_ = [('translation', c.c_int16*3), ('parent', c.c_int16)]
+Matrix = (c.c_float*4)*4
 dll = c.CDLL(str(root / '.build/sm64/SK64Mario.dll'))
 dll.sk64_load_animations.argtypes = [c.c_char_p]
 dll.sk64_set_surfaces.argtypes = [c.POINTER(Surface), c.c_uint32]
 dll.sk64_reset.argtypes = [c.c_float, c.c_float, c.c_float, c.c_int16]
 dll.sk64_tick.argtypes = [c.POINTER(Input), c.POINTER(State)]
+dll.sk64_sample_pose.argtypes = [c.POINTER(Joint), c.c_uint32, c.POINTER(Matrix)]
+dll.sk64_attack_at.argtypes = [c.POINTER(c.c_float)]
 assert dll.sk64_abi_version() == 1
 assert dll.sk64_load_animations(str(root/'playable/mario-animations.bin').encode()) == 209
 floor = (Surface*2)()
@@ -64,5 +70,34 @@ for _ in range(8): tick(buttons=0x8000)
 state = tick(buttons=0x2000)
 assert state.action == 0x008008A9, hex(state.action)
 report['ground_pound_action'] = hex(state.action)
+for _ in range(25):
+    state = tick()
+    if state.velocity[1] < 0:
+        break
+target = (c.c_float*3)(*state.position)
+target[1] -= 25.0
+assert dll.sk64_attack_at(target) == 2
+report['ground_pound_hitbox'] = True
+
+model = (root/'playable/mario-model.bin').read_bytes()
+magic, joint_count, _ = struct.unpack_from('<8sII', model)
+assert magic == b'SK64MD01' and joint_count == 20
+joints = (Joint*joint_count).from_buffer_copy(model, 16)
+pose = (Matrix*joint_count)()
+reset()
+assert dll.sk64_sample_pose(joints, joint_count, pose)
+idle_pose = bytes(pose)
+for _ in range(5): tick(buttons=0x8000)
+assert dll.sk64_sample_pose(joints, joint_count, pose)
+assert bytes(pose) != idle_pose
+assert all(math.isfinite(value) for matrix in pose for row in matrix for value in row)
+report['animated_joints'] = joint_count
+
+reset()
+before = tick()
+tick(buttons=0x0002)
+for _ in range(15): after = tick()
+assert math.dist(before.cameraPosition, after.cameraPosition) > 100
+report['camera_c_left_displacement'] = math.dist(before.cameraPosition, after.cameraPosition)
 print(json.dumps(report, indent=2))
 (root/'logs/sm64-smoke-results.json').write_text(json.dumps(report, indent=2))

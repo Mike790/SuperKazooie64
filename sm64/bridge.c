@@ -6,6 +6,8 @@
 #include "game/area.h"
 #include "game/camera.h"
 #include "game/game_init.h"
+#include "game/interaction.h"
+#include "game/sk64_interaction_flags.h"
 #include "game/level_update.h"
 #include "game/mario.h"
 #include "game/mario_misc.h"
@@ -43,6 +45,7 @@ s16* gEnvironmentRegions = sWaterRegion;
 extern u32 gGlobalTimer;
 extern u16 gAreaUpdateCounter;
 void adjust_analog_stick(struct Controller* controller);
+u32 determine_interaction(struct MarioState *m, struct Object *o);
 
 int sk64_allow_event(const char* name) {
     /* Course triggers describe SM64 maps. Banjo supplies its own map/cutscene lifecycle. */
@@ -72,9 +75,16 @@ int sk64_load_animations(const char* filename) {
         uint8_t* data = malloc(bytes);
         if (!data || fread(data, 1, bytes, f) != bytes) { free(data); fclose(f); return 0; }
         memcpy(&indices, data + 20, 4);
-        if (indices > (bytes - 28) / 2) { free(data); fclose(f); return 0; }
+        if (indices != 126 || indices > (bytes - 28) / 2) { free(data); fclose(f); return 0; }
         memcpy(&values, data + 24 + indices * 2, 4);
-        if (28u + indices * 2u + values * 2u != bytes) { free(data); fclose(f); return 0; }
+        if (values > (bytes - 28u - indices * 2u) / 2u ||
+            28u + indices * 2u + values * 2u != bytes) { free(data); fclose(f); return 0; }
+        const uint16_t* channels = (const uint16_t*)(data + 24);
+        for (uint32_t j = 0; j < indices; j += 2) {
+            if (channels[j] == 0 || (uint32_t)channels[j] + channels[j + 1] > values) {
+                free(data); fclose(f); return 0;
+            }
+        }
         free(sAnimationData[id]);
         sAnimationData[id] = data;
         struct Animation* a = &sAnimations[id];
@@ -175,11 +185,13 @@ void sk64_tick(const SK64Input* input, SK64State* output) {
     if (a->curAnim) { a->animFrame = geo_update_animation_frame(a, &a->animFrameAccelAssist); a->animTimer = gAreaUpdateCounter; }
     gMarioObject->oPosX = gMarioState->pos[0]; gMarioObject->oPosY = gMarioState->pos[1]; gMarioObject->oPosZ = gMarioState->pos[2];
     update_camera(&sCamera);
+    struct GraphNodePerspective perspective = {0};
+    geo_camera_fov(GEO_CONTEXT_RENDER, &perspective.fnNode.node, NULL);
     memset(output, 0, sizeof(*output));
     memcpy(output->position, gMarioState->pos, 12); memcpy(output->velocity, gMarioState->vel, 12);
     memcpy(output->cameraPosition, gLakituState.pos, 12); memcpy(output->cameraFocus, gLakituState.focus, 12);
     memcpy(output->faceAngle, gMarioState->faceAngle, 6);
-    output->cameraFov = 45.0f;
+    output->cameraFov = perspective.fov;
     output->animation = a->animID; output->animationFrame = a->animFrame;
     output->action = gMarioState->action; output->flags = gMarioState->flags;
     output->particles = gMarioState->particleFlags; output->health = gMarioState->health;
@@ -189,3 +201,64 @@ void sk64_tick(const SK64Input* input, SK64State* output) {
 }
 void sk64_set_health(int16_t health) { gMarioState->health = health; }
 void sk64_set_action(uint32_t action) { set_mario_action(gMarioState, action, 0); }
+
+SK64Attack sk64_attack_at(const float position[3]) {
+    struct Object target = {0};
+    target.oPosX = position[0];
+    target.oPosY = position[1];
+    target.oPosZ = position[2];
+    switch (determine_interaction(gMarioState, &target)) {
+        case INT_PUNCH:
+        case INT_KICK:
+        case INT_TRIP: return SK64_ATTACK_STRIKE;
+        case INT_GROUND_POUND_OR_TWIRL: return SK64_ATTACK_GROUND_POUND;
+        case INT_SLIDE_KICK:
+        case INT_FAST_ATTACK_OR_SHELL: return SK64_ATTACK_FAST;
+        case INT_HIT_FROM_ABOVE: return SK64_ATTACK_STOMP;
+        default: return SK64_ATTACK_NONE;
+    }
+}
+
+int sk64_sample_pose(const SK64Joint* joints, uint32_t count, float matrices[][4][4]) {
+    struct GraphNodeObject* graphics = &gMarioObject->header.gfx;
+    struct AnimInfo* info = &graphics->animInfo;
+    struct Animation* animation = info->curAnim;
+    if (!animation || (animation->flags & ANIM_FLAG_5) || count != 20 || info->animFrame < 0) return 0;
+
+    Mat4 root;
+    mtxf_rotate_zxy_and_translate(root, graphics->pos, graphics->angle);
+    // The Mario geo layout wraps the body in GEO_SCALE(0.25).
+    Vec3f scale = {0.25f * graphics->scale[0], 0.25f * graphics->scale[1], 0.25f * graphics->scale[2]};
+    mtxf_scale_vec3f(root, root, scale);
+
+    // Match the channel order and translation rules in Ghostship's animated-part renderer.
+    u16* channel = (u16*)animation->index;
+    const s16* values = animation->values;
+    float multiplier = animation->animYTransDivisor == 0 ? 1.0f :
+        (float)info->animYTrans / animation->animYTransDivisor;
+    Vec3f rootTranslation;
+    for (int axis = 0; axis < 3; ++axis) {
+        rootTranslation[axis] = values[retrieve_animation_index(info->animFrame, &channel)] * multiplier;
+    }
+    if (animation->flags & ANIM_FLAG_HOR_TRANS) {
+        rootTranslation[0] = rootTranslation[2] = 0.0f;
+    } else if (animation->flags & ANIM_FLAG_VERT_TRANS) {
+        rootTranslation[1] = 0.0f;
+    } else if (animation->flags & ANIM_FLAG_6) {
+        vec3f_set(rootTranslation, 0, 0, 0);
+    }
+    for (uint32_t i = 0; i < count; ++i) {
+        const SK64Joint* joint = &joints[i];
+        if (joint->parent < -1 || joint->parent >= (int)i) return 0;
+        Vec3f translation;
+        Vec3s rotation;
+        for (int axis = 0; axis < 3; ++axis) {
+            translation[axis] = joint->translation[axis] + (i == 0 ? rootTranslation[axis] : 0.0f);
+            rotation[axis] = values[retrieve_animation_index(info->animFrame, &channel)];
+        }
+        Mat4 local;
+        mtxf_rotate_xyz_and_translate(local, translation, rotation);
+        mtxf_mul(matrices[i], local, joint->parent < 0 ? root : matrices[joint->parent]);
+    }
+    return 1;
+}

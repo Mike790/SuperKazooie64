@@ -48,4 +48,8 @@ for name in ['absf', 'abs_angle_diff', 'linear_mtxf_mul_vec3f', 'linear_mtxf_tra
         end = helpers.index('\n}\n', match.start()) + 3
         pieces.append(helpers[match.start():end])
 (target / 'src/game/sk64_helpers.c').write_text('#include "sm64.h"\n' + '\n'.join(pieces))
+interaction = (source / 'src/game/interaction.c').read_text()
+start = interaction.index('#define INT_GROUND_POUND_OR_TWIRL')
+end = interaction.index('\n\n', start)
+(target / 'src/game/sk64_interaction_flags.h').write_text(interaction[start:end] + '\n')
 print(f'Prepared {len(manifest)} source/header files from {source}')

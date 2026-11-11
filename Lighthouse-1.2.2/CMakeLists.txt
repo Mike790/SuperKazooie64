@@ -380,7 +380,8 @@ if(SK64_TRANSPLANT)
     add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../sm64" "${CMAKE_BINARY_DIR}/sm64")
     set_source_files_properties(
         src/core2/ba/bsmethods.c src/core2/nc/camera_nodemanager.c
-        src/core2/playerutils.c src/port/SK64Player.c
+        src/core2/ba/model.c src/core2/ba/ba_hitbox.c src/core2/playerutils.c
+        src/port/SK64Player.c src/port/Engine.cpp
         PROPERTIES COMPILE_DEFINITIONS SK64_TRANSPLANT)
     set_source_files_properties(src/port/SK64Player.c PROPERTIES
         INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/../sm64")

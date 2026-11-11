@@ -7,6 +7,8 @@ try {
     if ($LASTEXITCODE) { throw 'Preparing Ghostship sources failed.' }
     python tools/extract_mario_assets.py
     if ($LASTEXITCODE) { throw 'Extracting local SM64 assets failed.' }
+    python tools/extract_mario_model.py
+    if ($LASTEXITCODE) { throw 'Extracting the local Mario model failed.' }
     cmake -S Lighthouse-1.2.2 -B .build/lighthouse -DSK64_TRANSPLANT=ON
     if ($LASTEXITCODE) { throw 'Configuring Lighthouse failed.' }
     cmake --build .build/lighthouse --config Release

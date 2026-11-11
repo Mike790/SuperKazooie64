@@ -3,6 +3,7 @@
 #include "functions.h"
 #include "variables.h"
 #include "core2/ba/physics.h"
+#include "port/SK64Player.h"
 
 extern Actor *actor_spawnWithYaw_f32(enum actor_e, f32[3], s32);
 
@@ -33,7 +34,12 @@ enum hitbox_e hitbox_getHitboxForActor(ActorMarker *arg0){
     s32 retVal;
     if(D_8037BFA0)
         return HITBOX_3_BEAK_BOMB;
-    
+
+#ifdef SK64_TRANSPLANT
+    enum hitbox_e marioHitbox;
+    if (sk64Player_getHitbox(arg0, &marioHitbox)) return marioHitbox;
+#endif
+
     switch(bs_getState()){
 
         case BS_F_BBUSTER: //8028DBA4

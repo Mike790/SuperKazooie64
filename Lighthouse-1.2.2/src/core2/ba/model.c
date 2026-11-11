@@ -6,6 +6,7 @@
 #include "core2/ba/model.h"
 #include "core2/ba/physics.h"
 #include "bk_math.h"
+#include "port/SK64Player.h"
 
 void assetcache_release(void *); //assetcache_free
 void modelRender_func_8033A280(f32);
@@ -75,6 +76,13 @@ void baModel_draw(Gfx **gfx, Mtx **mtx, Vtx **vtx){
 
     if(!baModelIsVisible)
         return;
+
+#ifdef SK64_TRANSPLANT
+    if (sk64Player_draw(gfx, mtx)) {
+        if (baModelPostDrawMethod) baModelPostDrawMethod(gfx, mtx, vtx);
+        return;
+    }
+#endif
 
     _baModel_updateModelYaw();
     baModelRoll = roll_get();
@@ -295,6 +303,15 @@ void baModel_80292260(f32 arg0[3]){
 void baModel_80292284(f32 arg0[3], s32 arg1){
     f32 sp44[3];
     f32 sp38[3];
+
+#ifdef SK64_TRANSPLANT
+    bool grounded;
+    if (sk64Player_getGrounded(&grounded)) {
+        playerPosition_get(arg0);
+        arg0[1] += arg1 ? 33.0f : 75.0f;
+        return;
+    }
+#endif
 
     if(baMarker_get()->unk14_21 && baModelIsVisible){
         switch(baModel_getModelId()){

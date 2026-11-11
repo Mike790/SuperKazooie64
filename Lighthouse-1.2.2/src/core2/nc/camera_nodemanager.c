@@ -293,10 +293,14 @@ void ncCamera_update(void){
         v0 = 0;
     }
 
+#ifdef SK64_TRANSPLANT
+    bool marioCamera = v0 == CAMERA_TYPE_2_DYNAMIC && sk64Player_applyCamera();
+    if (!marioCamera) sk64Player_restoreCameraFov();
+#endif
     switch(v0){
         case CAMERA_TYPE_2_DYNAMIC://dynamic viewport position
 #ifdef SK64_TRANSPLANT
-            if (sk64Player_applyCamera()) break;
+            if (marioCamera) break;
 #endif
             ncDynamicCamera_update();
             break;
