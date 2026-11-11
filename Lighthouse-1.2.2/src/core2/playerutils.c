@@ -6,6 +6,7 @@
 #include "prop.h"
 #include "core2/statetimer.h"
 #include "core2/ba/physics.h"
+#include "port/SK64Player.h"
 
 
 extern f32 player_getYaw(void);
@@ -210,6 +211,10 @@ bool func_8028B254(s32 arg0) {
 }
 
 bool player_isStable(void){
+#ifdef SK64_TRANSPLANT
+    bool grounded;
+    if (sk64Player_getGrounded(&grounded)) return grounded;
+#endif
     return D_8037BF60 && baphysics_get_vertical_velocity() < 0.0f;
 }
 

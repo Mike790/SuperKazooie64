@@ -7,6 +7,7 @@
 #include "core2/statetimer.h"
 #include "core2/ba/physics.h"
 #include "core2/snackerctl.h"
+#include "port/SK64Player.h"
 
 u8 D_80363820 = 0;
 
@@ -186,6 +187,9 @@ void bsmethods_setMethods(void){
 }
 
 void bsmethods_reset(void){
+#ifdef SK64_TRANSPLANT
+    sk64Player_reset();
+#endif
     D_80363820 = 1;
     D_8037C3B0 = NULL;
     update_void_return_Location();
@@ -244,6 +248,9 @@ void func_80295A8C(void)
 }
 
 void func_80295B04(void){
+#ifdef SK64_TRANSPLANT
+    sk64Player_reset();
+#endif
     f32 longleg_timer;
     enum bs_e current_state = bs_getState();
     bool is_in_talon_trot;
@@ -290,11 +297,22 @@ void func_80295C14(void){
     bakey_update();
     bastick_update();
     bainput_update(); //dive_cooldown_update
-    bs_updateState();
-    baphysics_update();
+#ifdef SK64_TRANSPLANT
+    bool marioActive = sk64Player_update();
+    if (!marioActive)
+#endif
+    {
+        bs_updateState();
+        baphysics_update();
+    }
     playerPosition_applyOffset();
-    bafalldamage_update();
-    func_80293F0C();
+#ifdef SK64_TRANSPLANT
+    if (!marioActive)
+#endif
+    {
+        bafalldamage_update();
+        func_80293F0C();
+    }
     pitch_update();
     roll_update();
     func_802993C8();//yaw update

@@ -375,6 +375,21 @@ add_subdirectory(libultraship ${CMAKE_CURRENT_BINARY_DIR}/libultraship)
 add_dependencies(${PROJECT_NAME} libultraship)
 target_link_libraries(${PROJECT_NAME} PRIVATE libultraship)
 
+option(SK64_TRANSPLANT "Build the Super Kazooie 64 player adapter" OFF)
+if(SK64_TRANSPLANT)
+    add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../sm64" "${CMAKE_BINARY_DIR}/sm64")
+    set_source_files_properties(
+        src/core2/ba/bsmethods.c src/core2/nc/camera_nodemanager.c
+        src/core2/playerutils.c src/port/SK64Player.c
+        PROPERTIES COMPILE_DEFINITIONS SK64_TRANSPLANT)
+    set_source_files_properties(src/port/SK64Player.c PROPERTIES
+        INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/../sm64")
+    target_link_libraries(${PROJECT_NAME} PRIVATE SK64Mario)
+    add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            $<TARGET_FILE:SK64Mario> $<TARGET_FILE_DIR:${PROJECT_NAME}>)
+endif()
+
 # /fsanitize=address is incompatible with /ZI (Edit and Continue), downgrade to /Zi.
 if(ENABLE_ASAN AND MSVC)
     foreach(_asan_target prism torch)

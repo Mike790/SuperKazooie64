@@ -1,5 +1,8 @@
 cmake_minimum_required(VERSION 3.26)
 project(SK64Mario C)
+# Keep the original games' overlapping headers and preprocessor flags isolated.
+set_property(DIRECTORY PROPERTY INCLUDE_DIRECTORIES "")
+set_property(DIRECTORY PROPERTY COMPILE_DEFINITIONS "")
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_MSVC_RUNTIME_LIBRARY MultiThreaded)
 set(ROOT "${CMAKE_CURRENT_SOURCE_DIR}/..")
