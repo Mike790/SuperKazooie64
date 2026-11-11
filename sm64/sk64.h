@@ -1,0 +1,42 @@
+#pragma once
+#include <stdint.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
+#ifdef SK64_BUILD
+#define SK64_API __declspec(dllexport)
+#else
+#define SK64_API __declspec(dllimport)
+#endif
+
+typedef struct {
+    int16_t vertices[3][3];
+    int16_t type;
+    uint16_t terrain;
+} SK64Surface;
+typedef struct {
+    int16_t stickX, stickY;
+    uint16_t buttons;
+    float waterHeight;
+} SK64Input;
+typedef struct {
+    float position[3], velocity[3];
+    float cameraPosition[3], cameraFocus[3], cameraFov;
+    int16_t faceAngle[3];
+    int16_t animation, animationFrame;
+    uint32_t action, flags, particles;
+    int16_t health;
+    uint8_t grounded, attack;
+    float forwardVelocity;
+} SK64State;
+
+SK64_API unsigned sk64_abi_version(void);
+SK64_API int sk64_load_animations(const char* filename);
+SK64_API int sk64_set_surfaces(const SK64Surface*, uint32_t count);
+SK64_API void sk64_reset(float x, float y, float z, int16_t yaw);
+SK64_API void sk64_tick(const SK64Input*, SK64State*);
+SK64_API void sk64_set_health(int16_t health);
+SK64_API void sk64_set_action(uint32_t action);
+#ifdef __cplusplus
+}
+#endif

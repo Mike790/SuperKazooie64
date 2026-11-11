@@ -14,3 +14,5 @@ $env:VSCMD_ARG_TGT_ARCH = 'x64'
 $env:VSCMD_ARG_HOST_ARCH = 'x64'
 $env:VCPKG_ROOT = "$taskTools\vcpkg"
 $env:VCPKG_KEEP_ENV_VARS = 'INCLUDE;LIB;PATH;WindowsSdkDir;WindowsSDKVersion;VCToolsInstallDir'
+$env:VCPKG_OVERLAY_TRIPLETS = Join-Path $PSScriptRoot 'triplets'
+$env:VCPKG_DEFAULT_HOST_TRIPLET = 'x64-windows-static'

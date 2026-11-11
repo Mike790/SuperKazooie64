@@ -1,0 +1,68 @@
+"""Exercise the actual transplanted runtime without needing a graphics window."""
+import ctypes as c
+from pathlib import Path
+import json
+import math
+
+root = Path(__file__).resolve().parent.parent
+class Surface(c.Structure):
+    _fields_ = [('vertices', (c.c_int16*3)*3), ('type', c.c_int16), ('terrain', c.c_uint16)]
+class Input(c.Structure):
+    _fields_ = [('stickX', c.c_int16), ('stickY', c.c_int16), ('buttons', c.c_uint16), ('waterHeight', c.c_float)]
+class State(c.Structure):
+    _fields_ = [('position', c.c_float*3), ('velocity', c.c_float*3), ('cameraPosition', c.c_float*3),
+                ('cameraFocus', c.c_float*3), ('cameraFov', c.c_float), ('faceAngle', c.c_int16*3),
+                ('animation', c.c_int16), ('animationFrame', c.c_int16), ('action', c.c_uint32),
+                ('flags', c.c_uint32), ('particles', c.c_uint32), ('health', c.c_int16),
+                ('grounded', c.c_uint8), ('attack', c.c_uint8), ('forwardVelocity', c.c_float)]
+dll = c.CDLL(str(root / '.build/sm64/SK64Mario.dll'))
+dll.sk64_load_animations.argtypes = [c.c_char_p]
+dll.sk64_set_surfaces.argtypes = [c.POINTER(Surface), c.c_uint32]
+dll.sk64_reset.argtypes = [c.c_float, c.c_float, c.c_float, c.c_int16]
+dll.sk64_tick.argtypes = [c.POINTER(Input), c.POINTER(State)]
+assert dll.sk64_abi_version() == 1
+assert dll.sk64_load_animations(str(root/'playable/mario-animations.bin').encode()) == 209
+floor = (Surface*2)()
+for s, vs in zip(floor, [[(-8000,0,-8000),(-8000,0,8000),(8000,0,8000)], [(-8000,0,-8000),(8000,0,8000),(8000,0,-8000)]]):
+    for v, xyz in zip(s.vertices, vs): v[:] = xyz
+assert dll.sk64_set_surfaces(floor, 2) == 2
+def tick(x=0,y=0,buttons=0,water=-11000):
+    state = State()
+    dll.sk64_tick(c.byref(Input(x,y,buttons,water)), c.byref(state))
+    assert all(math.isfinite(v) for v in [*state.position, *state.cameraPosition, *state.cameraFocus])
+    assert 0 <= state.animation < 209, state.animation
+    return state
+def reset():
+    dll.sk64_reset(0,0,0,0)
+    for _ in range(3): tick()
+report = {}
+reset()
+state = tick()
+assert state.grounded and abs(state.position[1]) < .01
+report['idle'] = hex(state.action)
+for _ in range(60): state = tick(0,80)
+assert state.forwardVelocity > 25, state.forwardVelocity
+report['run_speed'] = state.forwardVelocity
+reset()
+heights = [tick(buttons=0x8000).position[1] for _ in range(40)]
+assert max(heights) > 100 and abs(heights[-1]) < .01, heights
+report['jump_peak'] = max(heights)
+reset()
+short = [tick(buttons=0x8000).position[1]] + [tick().position[1] for _ in range(39)]
+assert max(short) < max(heights), (max(short), max(heights))
+report['tap_jump_peak'] = max(short)
+reset()
+for _ in range(30): tick(0,80)
+tick(0,80,0x2000)
+state = tick(0,80,0xA000)
+report['long_jump_action'] = hex(state.action)
+assert state.action == 0x03000888, hex(state.action)
+report['long_jump_speed'] = state.forwardVelocity
+assert state.forwardVelocity >= 30
+reset()
+for _ in range(8): tick(buttons=0x8000)
+state = tick(buttons=0x2000)
+assert state.action == 0x008008A9, hex(state.action)
+report['ground_pound_action'] = hex(state.action)
+print(json.dumps(report, indent=2))
+(root/'logs/sm64-smoke-results.json').write_text(json.dumps(report, indent=2))

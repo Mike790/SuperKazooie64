@@ -1,0 +1,51 @@
+"""Create an isolated build view of the user's Ghostship source, preserving gameplay bodies."""
+from pathlib import Path
+import re
+import hashlib
+import json
+
+root = Path(__file__).resolve().parent.parent
+source = root / 'Ghostship-develop'
+target = root / '.build/sm64-source'
+selected = ['mario', 'mario_step', 'camera', 'mario_actions_stationary',
+            'mario_actions_moving', 'mario_actions_airborne', 'mario_actions_submerged',
+            'mario_actions_automatic', 'mario_actions_object', 'mario_actions_cutscene',
+            'mario_misc', 'platform_displacement']
+files = list((source / 'include').rglob('*'))
+files += list((source / 'src').rglob('*.h'))
+files += [source / f'src/game/{name}.c' for name in selected]
+files += [source / f'src/engine/{name}.c' for name in ('math_util', 'surface_collision', 'graph_node')]
+files += list((source / 'levels').glob('*.h'))
+files += list((source / 'src/game/behaviors').glob('*.inc.c'))
+files += list((source / 'actors').rglob('*.h'))
+files += [source / 'src/game/interaction.c']
+manifest = {}
+for path in files:
+    if not path.is_file():
+        continue
+    relative = path.relative_to(source)
+    data = path.read_text(encoding='utf-8-sig')
+    if relative.as_posix() == 'include/macros.h':
+        data = data.replace('API_EXTERN __declspec(dllexport)', 'API_EXTERN').replace('API_EXTERN __declspec(dllimport)', 'API_EXTERN')
+    # These are host plugin events, not Mario action logic. Keep vanilla branches active.
+    if relative.as_posix() == 'src/game/game_values.h':
+        data = data.replace('s32 game_value(s32 id, s32 vanilla);', 's32 game_value(s32 id, s32 vanilla);')
+    out = target / relative
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(data, encoding='utf-8')
+    manifest[relative.as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
+(target / 'source-sha256.json').write_text(json.dumps(manifest, indent=2))
+# Copy this input-conditioning routine verbatim, without the rest of SM64's game loop.
+init = (source / 'src/game/game_init.c').read_text()
+start = init.index('void adjust_analog_stick(')
+end = init.index('\n}\n', start) + 3
+(target / 'src/game/sk64_input.c').write_text('#include "sm64.h"\n' + init[start:end])
+helpers = (source / 'src/game/object_helpers.c').read_text()
+pieces = []
+for name in ['absf', 'abs_angle_diff', 'linear_mtxf_mul_vec3f', 'linear_mtxf_transpose_mul_vec3f']:
+    match = re.search(r'^\w+ ' + name + r'\(', helpers, re.M)
+    if match:
+        end = helpers.index('\n}\n', match.start()) + 3
+        pieces.append(helpers[match.start():end])
+(target / 'src/game/sk64_helpers.c').write_text('#include "sm64.h"\n' + '\n'.join(pieces))
+print(f'Prepared {len(manifest)} source/header files from {source}')
