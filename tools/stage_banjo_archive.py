@@ -58,6 +58,11 @@ def build_audio_archive(source, workdir):
 def main():
     installed = ROOT / "BanjoKazooie-Lighthouse/bk.o2r"
     staged = ROOT / "playable/bk.o2r"
+    if not installed.exists() and staged.exists():
+        with ZipFile(staged) as source:
+            if source.read("portVersion")[:4] == HOST_VERSION[:4] and REQUIRED_BANKS <= set(source.namelist()):
+                print("Reusing the converted local Banjo archive")
+                return
     with ZipFile(installed) as source:
         version = source.read("portVersion")
         if version[:4] == HOST_VERSION[:4] and REQUIRED_BANKS <= set(source.namelist()):

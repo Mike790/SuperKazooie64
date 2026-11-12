@@ -33,6 +33,30 @@ for path in files:
         data = re.sub(r'^#define LEVEL_BOUNDARY_MAX .*$', '#define LEVEL_BOUNDARY_MAX SK64_WORLD_LIMIT',
                       data, count=1, flags=re.M)
         data = '#include "sk64.h"\n' + data
+    if relative.as_posix() == 'src/engine/surface_collision.c':
+        # Banjo's bridge deck overlaps a steeper floor whose first vertex
+        # sorts ahead of the deck. Compare actual heights at the query point.
+        floor_query = data.index('struct Surface *find_floor_from_list(')
+        start = data.index('        *pheight = height;', floor_query)
+        end = data.index('    return floor;', start)
+        data = data[:start] + '''        if (floor != NULL && height <= *pheight) {
+            continue;
+        }
+        *pheight = height;
+        if (interpolate) {
+            static struct Surface s;
+            s.type = surf->type;
+            s.normal.x = nx;
+            s.normal.y = ny;
+            s.normal.z = nz;
+            s.originOffset = oo;
+            floor = &s;
+        } else {
+            floor = surf;
+        }
+    }
+''' + data[end:]
+        data = data.replace('find the first floor under a given point', 'find the highest floor under a given point')
     # These are host plugin events, not Mario action logic. Keep vanilla branches active.
     if relative.as_posix() == 'src/game/game_values.h':
         data = data.replace('s32 game_value(s32 id, s32 vanilla);', 's32 game_value(s32 id, s32 vanilla);')

@@ -46,7 +46,7 @@ The staging script uses the local toolchain configured by `tools/env.ps1`. It ex
 Start-Process .\playable\Lighthouse.exe -WorkingDirectory .\playable
 ```
 
-The staging script builds Lighthouse with `SK64_TRANSPLANT` enabled, extracts the original Mario model and animations, and converts the legacy Banjo soundfonts when necessary. The staged build has its own saves and configuration under `playable`.
+The staging script builds Lighthouse with `SK64_TRANSPLANT` enabled, extracts Mario's model, animations and sound clips, and converts the legacy Banjo soundfonts when necessary. If the installed Banjo archive is missing, staging can reuse a compatible converted archive already under `playable`. The staged build has its own saves and configuration.
 
 ```powershell
 . .\tools\env.ps1

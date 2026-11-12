@@ -145,7 +145,6 @@ void play_menu_sounds(s16 soundMenuFlags) {  }
 void play_music(u8 player, u16 seqArgs, u16 fadeTimer) {  }
 void play_peachs_jingle(void) {  }
 void play_shell_music(void) {  }
-void play_sound(s32 soundBits, f32 *pos) {  }
 void play_toads_jingle(void) {  }
 void play_transition(s16 transType, s16 time, u8 red, u8 green, u8 blue) {  }
 void print_credits_str_ascii(s16 x, s16 y, const char *str) {  }

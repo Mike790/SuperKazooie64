@@ -2,6 +2,7 @@
 #include <ultra64.h>
 #include "core1/core1.h"
 #include "functions.h"
+#include "port/SK64Player.h"
 #include "variables.h"
 
 #include "core2/anim/sprite.h"
@@ -286,6 +287,9 @@ void gsworld_set(enum map_e map, s32 exit, bool reload) {
     func_8030C740();
     gcdialog_init();
     mapSpecificFlags_clearAll();
+#ifdef SK64_TRANSPLANT
+    sk64Player_unlockProgression(map);
+#endif
     func_803411B0();
     spawnQueue_reset();
     leveloverlay_initCallback_NotFP();

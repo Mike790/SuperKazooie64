@@ -44,6 +44,15 @@ typedef enum {
     SK64_ATTACK_STOMP
 } SK64Attack;
 
+typedef enum {
+    SK64_HOST_IDLE,
+    SK64_HOST_WALK,
+    SK64_HOST_HURT,
+    SK64_HOST_DEATH,
+    SK64_HOST_WATER_HURT,
+    SK64_HOST_CELEBRATE
+} SK64HostPose;
+
 SK64_API unsigned sk64_abi_version(void);
 SK64_API int sk64_load_animations(const char* filename);
 SK64_API int sk64_set_surfaces(const SK64Surface*, uint32_t count);
@@ -52,6 +61,11 @@ SK64_API int sk64_tick(const SK64Input*, SK64State*);
 SK64_API void sk64_set_health(int16_t health);
 SK64_API void sk64_set_action(uint32_t action);
 SK64_API int sk64_sample_pose(const SK64Joint* joints, uint32_t count, float matrices[][4][4]);
+SK64_API int sk64_sample_host_pose(const SK64Joint* joints, uint32_t count, float matrices[][4][4],
+                                 SK64HostPose pose, const float position[3], int16_t yaw, float elapsed);
+SK64_API void sk64_resume_motion(const float velocity[3], float waterHeight);
+SK64_API void sk64_translate(const float offset[3], SK64State* state);
+SK64_API uint32_t sk64_next_sound(void);
 SK64_API SK64Attack sk64_attack_at(const float position[3]);
 #ifdef __cplusplus
 }

@@ -1,5 +1,13 @@
 # Super Kazooie 64 progress
 
+## 2026-11-11 · Bridge traversal, damage poses and Mario audio
+
+- Recorded Mario’s model matrices in Lighthouse’s frame interpolation. Small host position corrections now move Mario and Lakitu without restarting their state, and Lakitu eases back out after an obstruction clears.
+- Kept Mario’s model visible during host-driven gameplay states. An isolated Spiral Mountain test triggered the host’s hurt state and rendered Mario’s original knockback animation.
+- Mixed 97 cues extracted from the local Ghostship archive into Lighthouse’s audio output. Live diagnostics accepted Mario’s jump voice, takeoff, landing, and footstep cues. Lighthouse’s master and effects volume controls apply to the Mario clips.
+- Unlocked Banjo’s full moveset for progression and marked the Spiral Mountain tutorial complete. Fixed the imported floor query to select the highest valid floor at Mario’s position when triangles overlap. From the bridge approach, scripted stick input ran Mario across the deck and through the original entrance trigger and cutscene into Gruntilda’s Lair.
+- Rebuilt the staged Windows prototype with normal file select. The standalone smoke test covers movement, camera, sound events, the hurt pose, and overlapping floors. Audio cue coverage is selective, and full-game progression and frame pacing across hardware remain open.
+
 ## 2026-11-11 · Private GitHub repository
 
 - Created the private `Mike790/SuperKazooie64` repository for source checkpoints. Use `codex/sm64-transplant` for the current development branch.

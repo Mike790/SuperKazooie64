@@ -20,6 +20,13 @@ void AudioPlayerPlayFrame(const uint8_t* buf, size_t len);
 
 #include <cstring>
 #include <vector>
+#ifdef SK64_TRANSPLANT
+#include <algorithm>
+#include <array>
+#include <fstream>
+#include <mutex>
+#include <unordered_map>
+#endif
 
 extern "C" u32 osAiGetLength(void) {
     int32_t excess = AudioPlayerBuffered() - AudioPlayerGetDesiredBuffered();
@@ -28,6 +35,70 @@ extern "C" u32 osAiGetLength(void) {
 
 // Audio pacing
 namespace {
+
+#ifdef SK64_TRANSPLANT
+using MarioSoundBank = std::unordered_map<uint32_t, std::vector<int16_t>>;
+
+MarioSoundBank LoadMarioSounds() {
+    std::ifstream file(Ship::Context::LocateFileAcrossAppDirs("mario-sounds.bin"), std::ios::binary);
+    char magic[8];
+    uint32_t count = 0;
+    if (!file.read(magic, sizeof(magic)) || std::memcmp(magic, "SK64SN01", sizeof(magic)) ||
+        !file.read(reinterpret_cast<char*>(&count), sizeof(count)) || count > 2560) {
+        SPDLOG_WARN("SK64: could not load mario-sounds.bin");
+        return {};
+    }
+    MarioSoundBank sounds;
+    for (uint32_t i = 0; i < count; ++i) {
+        uint32_t key, samples;
+        if (!file.read(reinterpret_cast<char*>(&key), sizeof(key)) ||
+            !file.read(reinterpret_cast<char*>(&samples), sizeof(samples)) ||
+            key >= 2560 || samples == 0 || samples > 22000 * 30) {
+            SPDLOG_WARN("SK64: invalid Mario sound header");
+            return {};
+        }
+        auto& clip = sounds[key];
+        clip.resize(samples);
+        if (!file.read(reinterpret_cast<char*>(clip.data()), clip.size() * sizeof(int16_t))) {
+            SPDLOG_WARN("SK64: truncated Mario sound data");
+            return {};
+        }
+    }
+    SPDLOG_INFO("SK64: loaded {} Mario sound cues", sounds.size());
+    return sounds;
+}
+
+struct MarioVoice {
+    const std::vector<int16_t>* clip = nullptr;
+    size_t cursor = 0;
+    uint8_t priority = 0;
+};
+
+std::mutex sMarioAudioMutex;
+std::array<MarioVoice, 10> sMarioVoices;
+
+bool MixMarioSounds(const int16_t* source, size_t samples, float masterVolume, std::vector<int16_t>& mixed) {
+    std::lock_guard lock(sMarioAudioMutex);
+    if (std::none_of(sMarioVoices.begin(), sMarioVoices.end(), [](const auto& voice) { return voice.clip; })) {
+        return false;
+    }
+    const float volume = port_getSfxVolume() * 0.55f;
+    mixed.resize(samples);
+    for (size_t i = 0; i + 1 < samples; i += 2) {
+        int mario = 0;
+        for (auto& voice : sMarioVoices) {
+            if (!voice.clip) continue;
+            mario += (*voice.clip)[voice.cursor++];
+            if (voice.cursor == voice.clip->size()) voice = {};
+        }
+        for (size_t channel = i; channel < i + 2; ++channel) {
+            float value = (source[channel] + mario * volume) * masterVolume;
+            mixed[channel] = static_cast<int16_t>(std::clamp(value, -32768.0f, 32767.0f));
+        }
+    }
+    return true;
+}
+#endif
 
 int32_t sCatchupOwed = 0;
 bool sLastFrameWasCatchup = false;
@@ -45,6 +116,21 @@ int32_t AudioCatchupFrames() {
 }
 
 } // namespace
+
+#ifdef SK64_TRANSPLANT
+extern "C" bool sk64Audio_play(uint32_t soundBits) {
+    static const auto sounds = LoadMarioSounds();
+    const uint32_t bank = soundBits >> 28;
+    const uint32_t id = (soundBits >> 16) & 0xff;
+    const auto clip = sounds.find((bank << 8) | id);
+    if (clip == sounds.end()) return false;
+    const uint8_t priority = (soundBits >> 8) & 0xff;
+    std::lock_guard lock(sMarioAudioMutex);
+    auto& voice = sMarioVoices[bank];
+    if (!voice.clip || priority >= voice.priority) voice = { &clip->second, 0, priority };
+    return true;
+}
+#endif
 
 extern "C" int32_t port_audioPumpShouldWait(void) {
     if (sCatchupOwed > 0) {
@@ -65,14 +151,21 @@ extern "C" s32 osAiSetNextBuffer(void* buff, size_t len) {
     }
 
     float masterVol = CVarGetInteger(CVAR_SETTING("Volume.Master"), 40) / 100.0f;
+    static thread_local std::vector<int16_t> scaled;
+    const int16_t* src = (const int16_t*)buff;
+#ifdef SK64_TRANSPLANT
+    if (MixMarioSounds(src, len / sizeof(int16_t), std::min(masterVol, 1.0f), scaled)) {
+        AudioPlayerPlayFrame(reinterpret_cast<const uint8_t*>(scaled.data()), len);
+        sCatchupOwed = AudioCatchupFrames();
+        return 0;
+    }
+#endif
     if (masterVol >= 1.0f) {
         AudioPlayerPlayFrame((const uint8_t*)buff, len);
         sCatchupOwed = AudioCatchupFrames();
         return 0;
     }
-    static thread_local std::vector<int16_t> scaled;
     scaled.resize(len / 2);
-    const int16_t* src = (const int16_t*)buff;
     for (size_t i = 0; i < scaled.size(); i++) {
         scaled[i] = (int16_t)(src[i] * masterVol);
     }

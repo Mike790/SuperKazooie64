@@ -11,7 +11,7 @@ log = (root / 'logs/sm64-build.log').read_text()
 names = sorted(set(re.findall(r'unresolved external symbol (\S+)', log)))
 manual = {'alloc_display_list', 'alloc_only_pool_alloc', 'segmented_to_virtual', 'virtual_to_segmented',
           'random_float', 'spawn_object', 'spawn_object_abs_with_rot', 'spawn_object_relative_with_scale',
-          'obj_scale', 'obj_set_held_state', 'guMtxF2L', 'gSPDisplayList', 'get_dialog_id'}
+          'obj_scale', 'obj_set_held_state', 'guMtxF2L', 'gSPDisplayList', 'get_dialog_id', 'play_sound'}
 includes = {'sm64.h', 'game/area.h', 'game/level_update.h', 'game/object_list_processor.h',
             'game/rendering_graph_node.h', 'game/paintings.h', 'game/memory.h', 'game/game_init.h',
             'game/main.h', 'audio/external.h'}

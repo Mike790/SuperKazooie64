@@ -10,11 +10,13 @@
 #include "core1/core1.h"
 #include "core1/joy.h"
 #include "core2/core2.h"
+#include "core2/abilityprogress.h"
 #include "core2/ba/physics.h"
 #include "core2/gc/transition.h"
 #include "core2/yaw.h"
 #include "functions.h"
 #include "port/SK64Player.h"
+#include "port/Interpolation/FrameInterpolation.h"
 #include "sk64.h"
 
 // Match the signed-short spatial queries in the imported SM64 engine.
@@ -23,6 +25,7 @@ static const double kTick = 1.0 / 30.0;
 static SK64State sMario;
 static bool sMapLoaded;
 static bool sActive;
+static bool sGameplayPlayer;
 static bool sAnimationLoadAttempted;
 static bool sAnimationsLoaded;
 static bool sCameraFovApplied;
@@ -30,11 +33,61 @@ static float sHostCameraFov;
 static double sAccumulator;
 static u16 sPendingPresses;
 static u16 sPreviousButtons;
+static float sCameraClearance;
+static enum bs_e sHostState;
+static float sHostStateFrames;
+
+extern bool sk64Audio_play(u32 soundBits);
+
+bool sk64Player_playHurtSound(void) {
+    // SOUND_MARIO_ATTACKED
+    return sGameplayPlayer && getGameMode() == GAME_MODE_3_NORMAL && sk64Audio_play(0x240AFF80);
+}
+
+void sk64Player_unlockProgression(enum map_e map) {
+    if (map_getLevel(map) == 0 || getGameMode() == GAME_MODE_7_ATTRACT_DEMO) return;
+    // The note-door tutorial bit is outside the move set.
+    const u32 moves = (1u << ABILITY_13_1ST_NOTEDOOR) - 1u;
+    ability_setAllLearned(ability_getAllLearned() | moves);
+    ability_setAllUsed((1u << (ABILITY_USED_C_TWIRL + 1)) - 1u);
+    if (map == MAP_1_SM_SPIRAL_MOUNTAIN) {
+        // Match Bottles' completed tutorial before the bridge trigger spawns.
+        mapSpecificFlags_set(SM_SPECIFIC_FLAG_1_TALKED_TO_BOTTLES, true);
+        mapSpecificFlags_set(SM_SPECIFIC_FLAG_2, true);
+        mapSpecificFlags_set(SM_SPECIFIC_FLAG_3_ALL_SM_ABILITIES_LEARNED, true);
+        mapSpecificFlags_set(SM_SPECIFIC_FLAG_C, true);
+        mapSpecificFlags_set(SM_SPECIFIC_FLAG_F, true);
+    }
+}
 
 void sk64Player_reset(void) {
     sk64Player_restoreCameraFov();
     sMapLoaded = false;
     sActive = false;
+    sGameplayPlayer = false;
+    sCameraClearance = 0.0f;
+    sHostState = BS_0_NONE;
+    sHostStateFrames = 0.0f;
+}
+
+static bool marioControlsState(enum bs_e state) {
+    switch (state) {
+        case BS_1_IDLE:
+        case BS_1F_WALK_CREEP:
+        case BS_2_WALK_SLOW:
+        case BS_3_WALK:
+        case BS_4_WALK_FAST:
+        case BS_C_SKID:
+        case BS_20_LANDING:
+        case BS_2F_FALL:
+        case BS_5_JUMP:
+        case BS_4C_LANDING_IN_WATER:
+        case BS_2D_SWIM_IDLE:
+        case BS_2E_SWIM:
+            return true;
+        default:
+            return false;
+    }
 }
 
 static u32 appendMapSurfaces(SK64Surface *output, BKModelBin *model) {
@@ -125,7 +178,7 @@ static SK64Input readMarioInput(void) {
 }
 
 bool sk64Player_update(void) {
-    if (getGameMode() != GAME_MODE_3_NORMAL || bs_getState() != BS_1_IDLE) {
+    if (getGameMode() != GAME_MODE_3_NORMAL || map_getLevel(gsworld_getMap()) == 0) {
         sActive = false;
         return false;
     }
@@ -135,6 +188,19 @@ bool sk64Player_update(void) {
         if (!sAnimationsLoaded) fprintf(stderr, "SK64: could not load mario-animations.bin\n");
     }
     if (!sAnimationsLoaded) return false;
+    sGameplayPlayer = true;
+
+    enum bs_e hostState = bs_getState();
+    if (hostState != sHostState) {
+        sHostState = hostState;
+        sHostStateFrames = 0.0f;
+    } else {
+        sHostStateFrames += 30.0f * time_getDelta();
+    }
+    if (!marioControlsState(hostState)) {
+        sActive = false;
+        return false;
+    }
 
     float position[3];
     playerPosition_get(position);
@@ -144,7 +210,9 @@ bool sk64Player_update(void) {
     }
 
     // Entrances, scripted events, and teleports can move the host player directly.
-    bool starting = !sActive || memcmp(position, sMario.position, sizeof(position)) != 0;
+    float offset[3];
+    for (int axis = 0; axis < 3; ++axis) offset[axis] = position[axis] - sMario.position[axis];
+    bool starting = !sActive || offset[0]*offset[0] + offset[1]*offset[1] + offset[2]*offset[2] > 64.0f*64.0f;
     if (starting) {
         s16 angle = (s16)(s32)(yaw_get() * (65536.0f / 360.0f));
         if (!sk64_reset(position[0], position[1], position[2], angle)) {
@@ -154,7 +222,13 @@ bool sk64Player_update(void) {
         sAccumulator = kTick;
         sPendingPresses = 0;
         sPreviousButtons = 0;
+        sCameraClearance = 0.0f;
+        float velocity[3];
+        baphysics_get_velocity(velocity);
+        for (int axis = 0; axis < 3; ++axis) velocity[axis] /= 30.0f;
+        sk64_resume_motion(velocity, waterHeight(position));
     } else {
+        sk64_translate(offset, &sMario);
         sAccumulator = fmin(sAccumulator + time_getDelta(), 4.0 * kTick);
     }
     sActive = true;
@@ -170,6 +244,7 @@ bool sk64Player_update(void) {
             return false;
         }
         memcpy(position, sMario.position, sizeof(position));
+        for (u32 sound; (sound = sk64_next_sound()) != 0;) sk64Audio_play(sound);
         sPendingPresses = 0;
         sAccumulator -= kTick;
     }
@@ -212,12 +287,20 @@ bool sk64Player_applyCamera(void) {
     memcpy(focus, sMario.cameraFocus, sizeof(focus));
     // Lakitu computes the desired view. The host checks the entire sight line
     // for Banjo map geometry that can sit between Lakitu and the player.
-    if (mapModel_intersectLine(focus, eye, normal, 0x005e0000)) {
-        float distance = ml_vec3f_distance(eye, focus);
-        if (distance > 1.0f) {
-            float fraction = fmaxf(1.0f, distance - 25.0f) / distance;
-            for (int axis = 0; axis < 3; ++axis) eye[axis] = focus[axis] + fraction * (eye[axis] - focus[axis]);
-        }
+    float desiredDistance = ml_vec3f_distance(eye, focus);
+    float safeDistance = desiredDistance;
+    float hit[3];
+    memcpy(hit, eye, sizeof(hit));
+    if (mapModel_intersectLine(focus, hit, normal, 0x005e0000)) {
+        safeDistance = fmaxf(1.0f, ml_vec3f_distance(hit, focus) - 25.0f);
+    }
+    if (desiredDistance > 1.0f) {
+        // Obstructions pull the camera in immediately. Ease it back out so
+        // single-frame changes at triangle edges don't cause repeated snaps.
+        sCameraClearance = sCameraClearance > 0.0f ?
+            fminf(safeDistance, sCameraClearance + 450.0f * time_getDelta()) : safeDistance;
+        float fraction = sCameraClearance / desiredDistance;
+        for (int axis = 0; axis < 3; ++axis) eye[axis] = focus[axis] + fraction * (eye[axis] - focus[axis]);
     }
     float x = focus[0] - eye[0];
     float y = focus[1] - eye[1];
@@ -237,6 +320,7 @@ void sk64Player_restoreCameraFov(void) {
     if (sCameraFovApplied) {
         viewport_setFOVy(sHostCameraFov);
         sCameraFovApplied = false;
+        sCameraClearance = 0.0f;
     }
 }
 
@@ -286,7 +370,7 @@ static void setMicrocode(Gfx **gfx, UcodeHandlers microcode) {
 }
 
 bool sk64Player_draw(Gfx **gfx, Mtx **mtx) {
-    if (!sActive) return false;
+    if (!sGameplayPlayer || (getGameMode() != GAME_MODE_3_NORMAL && getGameMode() != GAME_MODE_4_PAUSED)) return false;
     if (!sModelLoadAttempted) {
         sModelLoadAttempted = true;
         loadMarioModel();
@@ -299,7 +383,24 @@ bool sk64Player_draw(Gfx **gfx, Mtx **mtx) {
         if (!parts[i]) return false;
     }
     float matrices[MARIO_JOINT_COUNT][4][4];
-    if (!sk64_sample_pose(sJoints, MARIO_JOINT_COUNT, matrices)) return false;
+    enum bs_e state = bs_getState();
+    if (!sActive || !marioControlsState(state) || !sk64_sample_pose(sJoints, MARIO_JOINT_COUNT, matrices)) {
+        SK64HostPose pose = SK64_HOST_IDLE;
+        switch (state) {
+            case BS_E_OW: case BS_56_RECOIL: case BS_3D_FALL_TUMBLING: pose = SK64_HOST_HURT; break;
+            case BS_41_DIE: case BS_54_SWIM_DIE: pose = SK64_HOST_DEATH; break;
+            case BS_7F_DIVE_OW: pose = SK64_HOST_WATER_HURT; break;
+            case BS_44_JIG_JIGGY: case BS_34_JIG_NOTEDOOR: pose = SK64_HOST_CELEBRATE; break;
+            default:
+                if (baphysics_get_horizontal_velocity() > 30.0f) pose = SK64_HOST_WALK;
+                break;
+        }
+        float position[3];
+        playerPosition_get(position);
+        s16 angle = (s16)(s32)(yaw_get() * (65536.0f / 360.0f));
+        if (!sk64_sample_host_pose(sJoints, MARIO_JOINT_COUNT, matrices, pose,
+                                  position, angle, state == sHostState ? sHostStateFrames : 0.0f)) return false;
+    }
 
     float camera[3];
     viewport_getPosition_vec3f(camera);
@@ -312,12 +413,15 @@ bool sk64Player_draw(Gfx **gfx, Mtx **mtx) {
     for (u32 i = 0; i < MARIO_JOINT_COUNT; ++i) {
         for (int axis = 0; axis < 3; ++axis) matrices[i][3][axis] -= camera[axis];
     }
+    FrameInterpolation_RecordOpenChild("SK64Mario", 0);
     for (u32 i = 0; i < sDrawCount; ++i) {
         float (*matrix)[4] = matrices[sDraws[i].joint];
         core1_7F60_guMtxF2L(matrix, *mtx);
+        FrameInterpolation_RecordMatrixToMtx(*mtx, matrix);
         gSPMatrix((*gfx)++, (*mtx)++, G_MTX_LOAD | G_MTX_MODELVIEW | (i == 0 ? G_MTX_PUSH : G_MTX_NOPUSH));
         gSPDisplayList((*gfx)++, parts[i]);
     }
+    FrameInterpolation_RecordCloseChild();
     gSPPopMatrix((*gfx)++, G_MTX_MODELVIEW);
     gDPPipeSync((*gfx)++);
     setMicrocode(gfx, ucode_f3dex);

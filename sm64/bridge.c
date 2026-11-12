@@ -1,5 +1,7 @@
 #include "sm64.h"
 #include "sk64.h"
+#include "sounds.h"
+#include "mario_animation_ids.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -40,12 +42,30 @@ static struct SurfaceNode* sNodes;
 static struct Animation sAnimations[256];
 static void* sAnimationData[256];
 static int sAnimationsLoaded;
+static u32 sSounds[32];
+static unsigned sSoundRead, sSoundCount;
 static s16 sWaterRegion[7] = {1, 0, -32767, -32767, 32767, 32767, -11000};
 s16* gEnvironmentRegions = sWaterRegion;
 extern u32 gGlobalTimer;
 extern u16 gAreaUpdateCounter;
 void adjust_analog_stick(struct Controller* controller);
 u32 determine_interaction(struct MarioState *m, struct Object *o);
+
+void play_sound(s32 soundBits, f32 *pos) {
+    (void)pos;
+    if (soundBits && sSoundCount < 32) {
+        sSounds[(sSoundRead + sSoundCount) % 32] = (u32)soundBits;
+        ++sSoundCount;
+    }
+}
+
+uint32_t sk64_next_sound(void) {
+    if (!sSoundCount) return 0;
+    u32 bits = sSounds[sSoundRead];
+    sSoundRead = (sSoundRead + 1) % 32;
+    --sSoundCount;
+    return bits;
+}
 
 int sk64_allow_event(const char* name) {
     /* Course triggers describe SM64 maps. Banjo supplies its own map/cutscene lifecycle. */
@@ -172,6 +192,8 @@ int sk64_set_surfaces(const SK64Surface* input, uint32_t count) {
 int sk64_reset(float x, float y, float z, int16_t yaw) {
     if (!isfinite(x) || !isfinite(y) || !isfinite(z) || fabsf(x) >= SK64_WORLD_LIMIT ||
         fabsf(z) >= SK64_WORLD_LIMIT || y < INT16_MIN || y > INT16_MAX) return 0;
+    sSoundRead = sSoundCount = 0;
+    sWaterRegion[6] = -11000;
     memset(gMarioState, 0, sizeof(*gMarioState));
     memset(gMarioObject, 0, sizeof(*gMarioObject));
     memset(gControllers, 0, sizeof(gControllers));
@@ -187,6 +209,36 @@ int sk64_reset(float x, float y, float z, int16_t yaw) {
     reset_camera(&sCamera);
     update_camera(&sCamera);
     return 1;
+}
+
+void sk64_resume_motion(const float velocity[3], float waterHeight) {
+    struct MarioState* mario = gMarioState;
+    mario->waterLevel = (s16)waterHeight;
+    if (mario->pos[1] < waterHeight - 100.0f) {
+        set_mario_action(mario, ACT_WATER_IDLE, 0);
+    } else if (mario->pos[1] > mario->floorHeight + 4.0f || velocity[1] > 1.0f) {
+        set_mario_action(mario, ACT_FREEFALL, 0);
+    }
+    vec3f_copy(mario->vel, (float*)velocity);
+    mario->forwardVel = velocity[0] * sins(mario->faceAngle[1]) + velocity[2] * coss(mario->faceAngle[1]);
+}
+
+void sk64_translate(const float offset[3], SK64State* state) {
+    if (!offset[0] && !offset[1] && !offset[2]) return;
+    for (int axis = 0; axis < 3; ++axis) {
+        float delta = offset[axis];
+        gMarioState->pos[axis] += delta;
+        gMarioObject->header.gfx.pos[axis] += delta;
+        gMarioState->area->camera->pos[axis] += delta;
+        gMarioState->area->camera->focus[axis] += delta;
+        gLakituState.pos[axis] += delta;
+        gLakituState.focus[axis] += delta;
+        gLakituState.goalPos[axis] += delta;
+        gLakituState.goalFocus[axis] += delta;
+        state->position[axis] += delta;
+        state->cameraPosition[axis] += delta;
+        state->cameraFocus[axis] += delta;
+    }
 }
 
 int sk64_tick(const SK64Input* input, SK64State* output) {
@@ -238,26 +290,17 @@ SK64Attack sk64_attack_at(const float position[3]) {
     }
 }
 
-int sk64_sample_pose(const SK64Joint* joints, uint32_t count, float matrices[][4][4]) {
-    struct GraphNodeObject* graphics = &gMarioObject->header.gfx;
-    struct AnimInfo* info = &graphics->animInfo;
-    struct Animation* animation = info->curAnim;
-    if (!animation || (animation->flags & ANIM_FLAG_5) || count != 20 || info->animFrame < 0) return 0;
-
-    Mat4 root;
-    mtxf_rotate_zxy_and_translate(root, graphics->pos, graphics->angle);
-    // The Mario geo layout wraps the body in GEO_SCALE(0.25).
-    Vec3f scale = {0.25f * graphics->scale[0], 0.25f * graphics->scale[1], 0.25f * graphics->scale[2]};
-    mtxf_scale_vec3f(root, root, scale);
-
+static int sample_pose(const SK64Joint* joints, uint32_t count, float matrices[][4][4],
+                       Mat4 root, const struct Animation* animation, int frame, int yTranslation) {
+    if (!animation || count != 20 || frame < 0) return 0;
     // Match the channel order and translation rules in Ghostship's animated-part renderer.
     u16* channel = (u16*)animation->index;
     const s16* values = animation->values;
     float multiplier = animation->animYTransDivisor == 0 ? 1.0f :
-        (float)info->animYTrans / animation->animYTransDivisor;
+        (float)yTranslation / animation->animYTransDivisor;
     Vec3f rootTranslation;
     for (int axis = 0; axis < 3; ++axis) {
-        rootTranslation[axis] = values[retrieve_animation_index(info->animFrame, &channel)] * multiplier;
+        rootTranslation[axis] = values[retrieve_animation_index(frame, &channel)] * multiplier;
     }
     if (animation->flags & ANIM_FLAG_HOR_TRANS) {
         rootTranslation[0] = rootTranslation[2] = 0.0f;
@@ -273,11 +316,46 @@ int sk64_sample_pose(const SK64Joint* joints, uint32_t count, float matrices[][4
         Vec3s rotation;
         for (int axis = 0; axis < 3; ++axis) {
             translation[axis] = joint->translation[axis] + (i == 0 ? rootTranslation[axis] : 0.0f);
-            rotation[axis] = values[retrieve_animation_index(info->animFrame, &channel)];
+            rotation[axis] = values[retrieve_animation_index(frame, &channel)];
         }
         Mat4 local;
         mtxf_rotate_xyz_and_translate(local, translation, rotation);
         mtxf_mul(matrices[i], local, joint->parent < 0 ? root : matrices[joint->parent]);
     }
     return 1;
+}
+
+int sk64_sample_pose(const SK64Joint* joints, uint32_t count, float matrices[][4][4]) {
+    struct GraphNodeObject* graphics = &gMarioObject->header.gfx;
+    struct AnimInfo* info = &graphics->animInfo;
+    Mat4 root;
+    mtxf_rotate_zxy_and_translate(root, graphics->pos, graphics->angle);
+    // The Mario geo layout wraps the body in GEO_SCALE(0.25).
+    Vec3f scale = {0.25f * graphics->scale[0], 0.25f * graphics->scale[1], 0.25f * graphics->scale[2]};
+    mtxf_scale_vec3f(root, root, scale);
+    return sample_pose(joints, count, matrices, root, info->curAnim, info->animFrame, info->animYTrans);
+}
+
+int sk64_sample_host_pose(const SK64Joint* joints, uint32_t count, float matrices[][4][4],
+                         SK64HostPose pose, const float position[3], int16_t yaw, float elapsed) {
+    static const u16 ids[] = {MARIO_ANIM_IDLE_HEAD_CENTER, MARIO_ANIM_WALKING, MARIO_ANIM_BACKWARD_KB,
+                              MARIO_ANIM_DYING_ON_BACK, MARIO_ANIM_BACKWARDS_WATER_KB, MARIO_ANIM_STAR_DANCE};
+    if ((unsigned)pose >= sizeof(ids)/sizeof(*ids)) return 0;
+    const struct Animation* animation = GameEngine_LoadAnimation(ids[pose]);
+    if (!animation || !animation->values || animation->loopEnd <= 0) return 0;
+    int frame = animation->startFrame + (int)elapsed;
+    if (frame >= animation->loopEnd) {
+        if ((animation->flags & ANIM_FLAG_NOLOOP) || animation->loopStart >= animation->loopEnd) {
+            frame = animation->loopEnd - 1;
+        } else {
+            frame = animation->loopStart + (frame - animation->loopStart) % (animation->loopEnd - animation->loopStart);
+        }
+    }
+    Vec3f translation = {position[0], position[1], position[2]};
+    Vec3s rotation = {0, yaw, 0};
+    Vec3f scale = {0.25f, 0.25f, 0.25f};
+    Mat4 root;
+    mtxf_rotate_zxy_and_translate(root, translation, rotation);
+    mtxf_scale_vec3f(root, root, scale);
+    return sample_pose(joints, count, matrices, root, animation, frame, 0);
 }

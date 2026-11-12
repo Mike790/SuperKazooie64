@@ -1,6 +1,7 @@
 // BanjoDecomp: core2/basfx.c
 #include <ultra64.h>
 #include "functions.h"
+#include "port/SK64Player.h"
 #include "variables.h"
 
 /* .data */
@@ -163,6 +164,9 @@ void basfx_80299BD4(void){
 }
 
 void basfx_playOwSfx(f32 volume){
+#ifdef SK64_TRANSPLANT
+    if (sk64Player_playHurtSound()) return;
+#endif
     sfxsource_setSfxId(basfx_owSfxSource, basfx_owSfxList[basfx_owSfxIndex]);
     sfxsource_playSfxAtVolume(basfx_owSfxSource, volume);
     sfxSource_func_8030E2C4(basfx_owSfxSource);

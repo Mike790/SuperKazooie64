@@ -25,6 +25,9 @@ dll.sk64_set_surfaces.argtypes = [c.POINTER(Surface), c.c_uint32]
 dll.sk64_reset.argtypes = [c.c_float, c.c_float, c.c_float, c.c_int16]
 dll.sk64_tick.argtypes = [c.POINTER(Input), c.POINTER(State)]
 dll.sk64_sample_pose.argtypes = [c.POINTER(Joint), c.c_uint32, c.POINTER(Matrix)]
+dll.sk64_sample_host_pose.argtypes = [c.POINTER(Joint), c.c_uint32, c.POINTER(Matrix),
+                                    c.c_int, c.POINTER(c.c_float), c.c_int16, c.c_float]
+dll.sk64_next_sound.restype = c.c_uint32
 dll.sk64_attack_at.argtypes = [c.POINTER(c.c_float)]
 assert dll.sk64_abi_version() == 2
 assert dll.sk64_load_animations(str(root/'playable/mario-animations.bin').encode()) == 209
@@ -53,6 +56,13 @@ reset()
 heights = [tick(buttons=0x8000).position[1] for _ in range(40)]
 assert max(heights) > 100 and abs(heights[-1]) < .01, heights
 report['jump_peak'] = max(heights)
+jump_cues = []
+while sound := dll.sk64_next_sound():
+    jump_cues.append((sound >> 28, (sound >> 16) & 0xff))
+assert any(bank == 2 for bank, _ in jump_cues), jump_cues
+assert any(bank == 0 and event < 8 for bank, event in jump_cues), jump_cues
+assert any(bank == 0 and 8 <= event < 16 for bank, event in jump_cues), jump_cues
+report['jump_sound_cues'] = jump_cues
 reset()
 short = [tick(buttons=0x8000).position[1]] + [tick().position[1] for _ in range(39)]
 assert max(short) < max(heights), (max(short), max(heights))
@@ -92,6 +102,12 @@ assert dll.sk64_sample_pose(joints, joint_count, pose)
 assert bytes(pose) != idle_pose
 assert all(math.isfinite(value) for matrix in pose for row in matrix for value in row)
 report['animated_joints'] = joint_count
+hurt = 2  # SK64_HOST_HURT
+assert dll.sk64_sample_host_pose(joints, joint_count, pose, hurt, (c.c_float*3)(0, 0, 0), 0, 0)
+hurt_pose = bytes(pose)
+assert dll.sk64_sample_host_pose(joints, joint_count, pose, hurt, (c.c_float*3)(0, 0, 0), 0, 8)
+assert bytes(pose) != hurt_pose
+report['animated_hurt_pose'] = True
 
 reset()
 before = tick()
@@ -99,6 +115,15 @@ tick(buttons=0x0002)
 for _ in range(15): after = tick()
 assert math.dist(before.cameraPosition, after.cameraPosition) > 100
 report['camera_c_left_displacement'] = math.dist(before.cameraPosition, after.cameraPosition)
+
+overlapping = (Surface*3)()
+overlapping[0], overlapping[1] = floor
+for vertex, xyz in zip(overlapping[2].vertices, [(-800, 200, -800), (-800, -400, 800), (800, -400, 0)]):
+    vertex[:] = xyz
+assert dll.sk64_set_surfaces(overlapping, 3) == 3
+reset()
+assert abs(tick().position[1]) < .01
+report['overlapping_floor'] = True
 
 for surface in floor:
     for vertex in surface.vertices:
