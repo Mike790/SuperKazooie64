@@ -4,6 +4,7 @@
 #include "functions.h"
 #include "variables.h"
 #include "core2/ba/physics.h"
+#include "port/SK64Player.h"
 
 
 extern f32        floor_getXPosition(struct0*);
@@ -94,6 +95,8 @@ void sk64Player_updateHostFloor(void) {
     f32 position[3];
     playerPosition_get(position);
     updatePlayerFloorProbe(position);
+    bool grounded;
+    if (sk64Player_getGrounded(&grounded)) D_8037C279 = grounded;
 }
 #endif
 

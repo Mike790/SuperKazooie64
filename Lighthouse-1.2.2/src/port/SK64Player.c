@@ -23,6 +23,7 @@
 enum { NO_WATER = -11000 };
 static const double kTick = 1.0 / 30.0;
 static SK64State sMario;
+static bool sMarioSelected = true;
 static bool sMapLoaded;
 static bool sActive;
 static bool sGroundPoundImpact;
@@ -36,6 +37,7 @@ static enum bs_e sHostState;
 static float sHostStateFrames;
 
 extern bool sk64Audio_play(u32 soundBits);
+extern void sk64Audio_stopAll(void);
 
 bool sk64Player_playHurtSound(void) {
     // SOUND_MARIO_ATTACKED
@@ -149,6 +151,28 @@ static float waterHeight(float position[3]) {
     return hit && (hit->flags & 0x001e0000) ? end[1] : NO_WATER;
 }
 
+static void selectBanjo(enum bs_e hostState) {
+    enum bs_e nextState = hostState;
+    if (sActive) {
+        float position[3];
+        playerPosition_get(position);
+        float depth = waterHeight(position) - position[1];
+        if (player_inWater() || depth > 0.0f) {
+            nextState = depth > 80.0f ? BS_2B_DIVE_IDLE : BS_2D_SWIM_IDLE;
+        } else {
+            nextState = sMario.grounded ? BS_1_IDLE : BS_2F_FALL;
+            if (sMario.grounded) baphysics_set_vertical_velocity(-1.0f);
+        }
+        bafalldamage_init();
+    }
+    sMarioSelected = false;
+    sGameplayPlayer = false;
+    sActive = false;
+    sk64Audio_stopAll();
+    if (nextState != hostState) bs_setState(nextState);
+    func_8030E6D4(SFX_33_BANJO_AHOO);
+}
+
 static SK64Input readMarioInput(void) {
     static const struct {
         s32 hostButton;
@@ -182,15 +206,32 @@ bool sk64Player_update(void) {
         sActive = false;
         return false;
     }
+    if (player_getTransformation() != TRANSFORM_1_BANJO) {
+        sGameplayPlayer = false;
+        sActive = false;
+        return false;
+    }
+
+    enum bs_e hostState = bs_getState();
+    // L+R is Lighthouse's dialog skip. Leave control with scripted states.
+    bool swap = bakey_pressed(BUTTON_L) && !bakey_held(BUTTON_R) &&
+                !gctransition_8030BDC0() && !gcdialog_hasCurrentTextId() &&
+                balookat_getState() == 0 && !baflag_isTrue(BA_FLAG_7_TOUCHING_JIGGY) &&
+                marioControlsState(hostState);
+    if (swap && sMarioSelected) {
+        selectBanjo(hostState);
+        return false;
+    }
+    if (!sMarioSelected && !swap) return false;
+
     if (!sAnimationLoadAttempted) {
         sAnimationLoadAttempted = true;
         sAnimationsLoaded = sk64_load_animations("mario-animations.bin") == 209;
         if (!sAnimationsLoaded) fprintf(stderr, "SK64: could not load mario-animations.bin\n");
     }
     if (!sAnimationsLoaded) return false;
-    sGameplayPlayer = true;
+    sGameplayPlayer = sMarioSelected;
 
-    enum bs_e hostState = bs_getState();
     if (hostState != sHostState) {
         sHostState = hostState;
         sHostStateFrames = 0.0f;
@@ -268,6 +309,12 @@ bool sk64Player_update(void) {
     float yaw = mlNormalizeAngle(sMario.faceAngle[1] * (360.0f / 65536.0f));
     yaw_set(yaw);
     yaw_setIdeal(yaw);
+    if (!sMarioSelected) {
+        sMarioSelected = true;
+        sGameplayPlayer = true;
+        // SOUND_MARIO_HERE_WE_GO
+        sk64Audio_play(0x240C8080);
+    }
     return true;
 }
 

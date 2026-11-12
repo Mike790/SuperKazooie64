@@ -1,5 +1,11 @@
 # Super Kazooie 64 progress
 
+## 2026-11-11 · Switch between Mario and Banjo
+
+- Press the mapped N64 L button during normal movement to switch characters. The staged controls map it to E on keyboard and the left bumper on gamepad. Holding the button triggers one swap. Lighthouse’s L+R dialog skip still works.
+- Mario uses the transplanted movement, attacks, and sound cues. Banjo uses the original Lighthouse player, model, and sound effects. Both share the current save and Banjo’s camera, and the selection carries across map transitions for the session.
+- An isolated run verified Banjo’s claw swipe and sound, Mario’s punch and sound, swapping during a jump, and retaining Banjo across the transition into his house.
+
 ## 2026-11-11 · Attacks, Jiggy puzzles, and Banjo’s camera
 
 - Restored Lighthouse’s Banjo camera and fed its view direction into Mario’s original movement code. Mario still uses the imported moves and sound cues.

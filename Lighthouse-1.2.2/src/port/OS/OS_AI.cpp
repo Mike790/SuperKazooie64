@@ -130,6 +130,11 @@ extern "C" bool sk64Audio_play(uint32_t soundBits) {
     if (!voice.clip || priority >= voice.priority) voice = { &clip->second, 0, priority };
     return true;
 }
+
+extern "C" void sk64Audio_stopAll(void) {
+    std::lock_guard lock(sMarioAudioMutex);
+    sMarioVoices.fill({});
+}
 #endif
 
 extern "C" int32_t port_audioPumpShouldWait(void) {
