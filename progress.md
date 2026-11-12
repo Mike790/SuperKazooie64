@@ -1,5 +1,10 @@
 # Super Kazooie 64 progress
 
+## 2026-11-11 · Restored manual play in the staged build
+
+- The previous staging run reused two compiled objects from the bridge test after the source files were restored with older timestamps. Those objects retained the scripted walk and teleport.
+- Recompiled both files, replaced the staged executable, and verified that the new binaries contain none of the test diagnostics. The rebuilt executable opened at file select and held Mario at the same position in Spiral Mountain past the old script’s movement and warp timing. The standalone movement and camera smoke tests passed.
+
 ## 2026-11-11 · Bridge traversal, damage poses and Mario audio
 
 - Recorded Mario’s model matrices in Lighthouse’s frame interpolation. Small host position corrections now move Mario and Lakitu without restarting their state, and Lakitu eases back out after an obstruction clears.
