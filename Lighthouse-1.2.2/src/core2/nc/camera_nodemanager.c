@@ -6,7 +6,6 @@
 #include "core2/nc/camera.h"
 #include "core2/coords.h"
 #include "port/Interpolation/FrameInterpolation.h"
-#include "port/SK64Player.h"
 
 extern Actor *func_80328230(enum actor_e, f32[3], f32[3]);
 extern void func_802BEA4C(f32[3], f32[3], f32, f32[3]);
@@ -293,15 +292,8 @@ void ncCamera_update(void){
         v0 = 0;
     }
 
-#ifdef SK64_TRANSPLANT
-    bool marioCamera = v0 == CAMERA_TYPE_2_DYNAMIC && sk64Player_applyCamera();
-    if (!marioCamera) sk64Player_restoreCameraFov();
-#endif
     switch(v0){
         case CAMERA_TYPE_2_DYNAMIC://dynamic viewport position
-#ifdef SK64_TRANSPLANT
-            if (marioCamera) break;
-#endif
             ncDynamicCamera_update();
             break;
         case CAMERA_TYPE_3_STATIC://set viewport to static location

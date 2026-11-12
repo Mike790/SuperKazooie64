@@ -77,13 +77,6 @@ void baModel_draw(Gfx **gfx, Mtx **mtx, Vtx **vtx){
     if(!baModelIsVisible)
         return;
 
-#ifdef SK64_TRANSPLANT
-    if (sk64Player_draw(gfx, mtx)) {
-        if (baModelPostDrawMethod) baModelPostDrawMethod(gfx, mtx, vtx);
-        return;
-    }
-#endif
-
     _baModel_updateModelYaw();
     baModelRoll = roll_get();
     baModelPitch = pitch_get();
@@ -100,6 +93,14 @@ void baModel_draw(Gfx **gfx, Mtx **mtx, Vtx **vtx){
     sp38[0] += baModelDisplacement[0];\
     sp38[1] += baModelDisplacement[1];\
     sp38[2] += baModelDisplacement[2];
+
+#ifdef SK64_TRANSPLANT
+    if (sk64Player_draw(gfx, mtx, D_8037C150.unk0 ? D_8037C150.unk4 : plyr_pos)) {
+        D_8037C150.unk0 = 0;
+        if (baModelPostDrawMethod) baModelPostDrawMethod(gfx, mtx, vtx);
+        return;
+    }
+#endif
 
     if(baModelBin){
         baanim_80289F30();
@@ -305,12 +306,7 @@ void baModel_80292284(f32 arg0[3], s32 arg1){
     f32 sp38[3];
 
 #ifdef SK64_TRANSPLANT
-    bool grounded;
-    if (sk64Player_getGrounded(&grounded)) {
-        playerPosition_get(arg0);
-        arg0[1] += arg1 ? 33.0f : 75.0f;
-        return;
-    }
+    if (sk64Player_getContactPoint(arg0, arg1)) return;
 #endif
 
     if(baMarker_get()->unk14_21 && baModelIsVisible){

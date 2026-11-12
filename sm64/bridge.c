@@ -19,7 +19,7 @@
 #include "engine/graph_node.h"
 
 /* The public interface will expose plain values only; no game-specific ABI leaks. */
-__declspec(dllexport) unsigned sk64_abi_version(void) { return 2; }
+__declspec(dllexport) unsigned sk64_abi_version(void) { return 3; }
 
 struct MarioState gMarioStates[1];
 struct MarioState* gMarioState = gMarioStates;
@@ -246,6 +246,7 @@ int sk64_tick(const SK64Input* input, SK64State* output) {
     c->buttonPressed = input->buttons & ~c->buttonDown; c->buttonDown = input->buttons;
     c->rawStickX = input->stickX; c->rawStickY = input->stickY;
     adjust_analog_stick(c);
+    if (input->useHostCamera) sCamera.yaw = input->viewYaw;
     sWaterRegion[6] = (s16)input->waterHeight;
     gGlobalTimer++; gAreaUpdateCounter++;
     gCurrentObject = gMarioObject;
@@ -254,9 +255,11 @@ int sk64_tick(const SK64Input* input, SK64State* output) {
     struct AnimInfo* a = &gMarioObject->header.gfx.animInfo;
     if (a->curAnim) { a->animFrame = geo_update_animation_frame(a, &a->animFrameAccelAssist); a->animTimer = gAreaUpdateCounter; }
     gMarioObject->oPosX = gMarioState->pos[0]; gMarioObject->oPosY = gMarioState->pos[1]; gMarioObject->oPosZ = gMarioState->pos[2];
-    update_camera(&sCamera);
     struct GraphNodePerspective perspective = {0};
-    geo_camera_fov(GEO_CONTEXT_RENDER, &perspective.fnNode.node, NULL);
+    if (!input->useHostCamera) {
+        update_camera(&sCamera);
+        geo_camera_fov(GEO_CONTEXT_RENDER, &perspective.fnNode.node, NULL);
+    }
     memset(output, 0, sizeof(*output));
     memcpy(output->position, gMarioState->pos, 12); memcpy(output->velocity, gMarioState->vel, 12);
     memcpy(output->cameraPosition, gLakituState.pos, 12); memcpy(output->cameraFocus, gLakituState.focus, 12);
@@ -274,15 +277,22 @@ void sk64_set_health(int16_t health) { gMarioState->health = health; }
 void sk64_set_action(uint32_t action) { set_mario_action(gMarioState, action, 0); }
 
 SK64Attack sk64_attack_at(const float position[3]) {
+    // Banjo's switches sample on contact and during the landing animation.
+    const struct AnimInfo *animation = &gMarioObject->header.gfx.animInfo;
+    if (gMarioState->action == ACT_GROUND_POUND_LAND &&
+        (gMarioState->actionState == 0 ||
+         (animation->animID == MARIO_ANIM_GROUND_POUND_LANDING && animation->animFrame <= 3))) {
+        return SK64_ATTACK_GROUND_POUND;
+    }
     struct Object target = {0};
     target.oPosX = position[0];
     target.oPosY = position[1];
     target.oPosZ = position[2];
     switch (determine_interaction(gMarioState, &target)) {
-        case INT_PUNCH:
-        case INT_KICK:
-        case INT_TRIP: return SK64_ATTACK_STRIKE;
+        case INT_PUNCH: return SK64_ATTACK_STRIKE;
+        case INT_KICK: return SK64_ATTACK_KICK;
         case INT_GROUND_POUND_OR_TWIRL: return SK64_ATTACK_GROUND_POUND;
+        case INT_TRIP:
         case INT_SLIDE_KICK:
         case INT_FAST_ATTACK_OR_SHELL: return SK64_ATTACK_FAST;
         case INT_HIT_FROM_ABOVE: return SK64_ATTACK_STOMP;

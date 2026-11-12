@@ -2,6 +2,7 @@
 #include <ultra64.h>
 #include "core1/core1.h"
 #include "functions.h"
+#include "port/SK64Player.h"
 #include "variables.h"
 #include "port/Romhack/RomhackConfig.h"
 #include "port/Enhancements/Retention/Retention.h"
@@ -833,6 +834,15 @@ void __baMarker_resolveCollision(Prop *other_prop){
                 break;
 
             case MARKER_1AE_ZUBBA: //L8028CFEC
+#ifdef SK64_TRANSPLANT
+                if (plyr_hitbox_type != HITBOX_0_NONE) {
+                    enum hitbox_e marioHitbox;
+                    if (sk64Player_getHitbox(marker, &marioHitbox) && marioHitbox != HITBOX_0_NONE) {
+                        obj_collision_type = MARKER_COLLISION_FUNC_2_DIE;
+                        break;
+                    }
+                }
+#endif
                 switch (plyr_hitbox_type) {
                 case HITBOX_1_BEAK_BUSTER:
                 case HITBOX_2_BEAK_BARGE:
@@ -938,6 +948,13 @@ void baMarker_free(void){
 }
 
 
+#ifdef SK64_TRANSPLANT
+static int marioPoundCanHit(Actor *actor) {
+    extern int func_8029FB20(Actor *actor);
+    return !actor->marker->propPtr->isCollisionResolved && func_8029FB20(actor);
+}
+#endif
+
 void baMarker_update(void){
     f32 sp174[3];
     f32 sp168[3];
@@ -983,6 +1000,11 @@ void baMarker_update(void){
         }
         D_8037BF90 = 0xff;
 
+#ifdef SK64_TRANSPLANT
+        if (sk64Player_groundPoundImpact()) {
+            func_8032728C(sp168, 150.0f, MARKER_COLLISION_FUNC_2_DIE, marioPoundCanHit);
+        }
+#endif
         for(j = 0; j < temp_s2; j++){//L8028D55C
             sp58[j]->isCollisionResolved = 0;
         }

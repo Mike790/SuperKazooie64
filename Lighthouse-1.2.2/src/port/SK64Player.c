@@ -25,15 +25,13 @@ static const double kTick = 1.0 / 30.0;
 static SK64State sMario;
 static bool sMapLoaded;
 static bool sActive;
+static bool sGroundPoundImpact;
 static bool sGameplayPlayer;
 static bool sAnimationLoadAttempted;
 static bool sAnimationsLoaded;
-static bool sCameraFovApplied;
-static float sHostCameraFov;
 static double sAccumulator;
 static u16 sPendingPresses;
 static u16 sPreviousButtons;
-static float sCameraClearance;
 static enum bs_e sHostState;
 static float sHostStateFrames;
 
@@ -61,11 +59,9 @@ void sk64Player_unlockProgression(enum map_e map) {
 }
 
 void sk64Player_reset(void) {
-    sk64Player_restoreCameraFov();
     sMapLoaded = false;
     sActive = false;
     sGameplayPlayer = false;
-    sCameraClearance = 0.0f;
     sHostState = BS_0_NONE;
     sHostStateFrames = 0.0f;
 }
@@ -158,11 +154,14 @@ static SK64Input readMarioInput(void) {
         s32 hostButton;
         u16 n64Button;
     } buttons[] = {
-        {BUTTON_A, A_BUTTON}, {BUTTON_B, B_BUTTON}, {BUTTON_Z, Z_TRIG}, {BUTTON_R, R_TRIG},
-        {BUTTON_C_LEFT, L_CBUTTONS}, {BUTTON_C_RIGHT, R_CBUTTONS},
-        {BUTTON_C_UP, U_CBUTTONS}, {BUTTON_C_DOWN, D_CBUTTONS}
+        {BUTTON_A, A_BUTTON}, {BUTTON_B, B_BUTTON}, {BUTTON_Z, Z_TRIG}
     };
-    SK64Input input = {0};
+    float rotation[3];
+    viewport_getRotation_vec3f(rotation);
+    SK64Input input = {
+        .viewYaw = (s16)(s32)(rotation[1] * (65536.0f / 360.0f)),
+        .useHostCamera = true,
+    };
     if (gctransition_8030BDC0()) return input;
 
     const OSContPad *pad = joy_getInputsPrimary();
@@ -178,6 +177,7 @@ static SK64Input readMarioInput(void) {
 }
 
 bool sk64Player_update(void) {
+    sGroundPoundImpact = false;
     if (getGameMode() != GAME_MODE_3_NORMAL || map_getLevel(gsworld_getMap()) == 0) {
         sActive = false;
         return false;
@@ -198,6 +198,16 @@ bool sk64Player_update(void) {
         sHostStateFrames += 30.0f * time_getDelta();
     }
     if (!marioControlsState(hostState)) {
+        sActive = false;
+        return false;
+    }
+    if (player_isStable() && baflag_isTrue(BA_FLAG_7_TOUCHING_JIGGY)) {
+        bs_setState(func_8029CA94(hostState));
+        sActive = false;
+        return false;
+    }
+    if (player_isStable() && !gctransition_8030BDC0() && bainput_should_look_first_person_camera()) {
+        bs_setState(badrone_look());
         sActive = false;
         return false;
     }
@@ -222,7 +232,6 @@ bool sk64Player_update(void) {
         sAccumulator = kTick;
         sPendingPresses = 0;
         sPreviousButtons = 0;
-        sCameraClearance = 0.0f;
         float velocity[3];
         baphysics_get_velocity(velocity);
         for (int axis = 0; axis < 3; ++axis) velocity[axis] /= 30.0f;
@@ -237,6 +246,7 @@ bool sk64Player_update(void) {
     sPendingPresses |= input.buttons & ~sPreviousButtons;
     sPreviousButtons = input.buttons;
     while (sAccumulator >= kTick) {
+        bool wasGrounded = sMario.grounded;
         input.waterHeight = waterHeight(position);
         input.buttons = sPreviousButtons | sPendingPresses;
         if (!sk64_tick(&input, &sMario)) {
@@ -244,6 +254,9 @@ bool sk64Player_update(void) {
             return false;
         }
         memcpy(position, sMario.position, sizeof(position));
+        if (!wasGrounded && sMario.grounded && sk64_attack_at(position) == SK64_ATTACK_GROUND_POUND) {
+            sGroundPoundImpact = true;
+        }
         for (u32 sound; (sound = sk64_next_sound()) != 0;) sk64Audio_play(sound);
         sPendingPresses = 0;
         sAccumulator -= kTick;
@@ -264,14 +277,23 @@ bool sk64Player_getGrounded(bool *grounded) {
     return true;
 }
 
+bool sk64Player_groundPoundImpact(void) {
+    return sActive && sGroundPoundImpact;
+}
+
 bool sk64Player_getHitbox(ActorMarker *marker, enum hitbox_e *hitbox) {
     if (!sActive) return false;
     float angle = sMario.faceAngle[1] * (6.28318530718f / 65536.0f);
     float defaultTarget[] = {sMario.position[0] + sinf(angle), sMario.position[1],
                              sMario.position[2] + cosf(angle)};
-    Actor *actor = marker ? marker_getActor(marker) : NULL;
+    Actor *actor = marker && marker->unk3E_0 ? marker_getActor(marker) : NULL;
+    if (sGroundPoundImpact) {
+        *hitbox = HITBOX_1_BEAK_BUSTER;
+        return true;
+    }
     switch (sk64_attack_at(actor ? actor->position : defaultTarget)) {
         case SK64_ATTACK_STRIKE: *hitbox = HITBOX_4_CLAW; break;
+        case SK64_ATTACK_KICK: *hitbox = HITBOX_5_PECK; break;
         case SK64_ATTACK_GROUND_POUND: *hitbox = HITBOX_1_BEAK_BUSTER; break;
         case SK64_ATTACK_FAST: *hitbox = HITBOX_2_BEAK_BARGE; break;
         case SK64_ATTACK_STOMP: *hitbox = HITBOX_A_FAST_FALLING; break;
@@ -280,48 +302,23 @@ bool sk64Player_getHitbox(ActorMarker *marker, enum hitbox_e *hitbox) {
     return true;
 }
 
-bool sk64Player_applyCamera(void) {
+bool sk64Player_getContactPoint(f32 position[3], s32 probe) {
     if (!sActive) return false;
-    float eye[3], focus[3], normal[3];
-    memcpy(eye, sMario.cameraPosition, sizeof(eye));
-    memcpy(focus, sMario.cameraFocus, sizeof(focus));
-    // Lakitu computes the desired view. The host checks the entire sight line
-    // for Banjo map geometry that can sit between Lakitu and the player.
-    float desiredDistance = ml_vec3f_distance(eye, focus);
-    float safeDistance = desiredDistance;
-    float hit[3];
-    memcpy(hit, eye, sizeof(hit));
-    if (mapModel_intersectLine(focus, hit, normal, 0x005e0000)) {
-        safeDistance = fmaxf(1.0f, ml_vec3f_distance(hit, focus) - 25.0f);
-    }
-    if (desiredDistance > 1.0f) {
-        // Obstructions pull the camera in immediately. Ease it back out so
-        // single-frame changes at triangle edges don't cause repeated snaps.
-        sCameraClearance = sCameraClearance > 0.0f ?
-            fminf(safeDistance, sCameraClearance + 450.0f * time_getDelta()) : safeDistance;
-        float fraction = sCameraClearance / desiredDistance;
-        for (int axis = 0; axis < 3; ++axis) eye[axis] = focus[axis] + fraction * (eye[axis] - focus[axis]);
-    }
-    float x = focus[0] - eye[0];
-    float y = focus[1] - eye[1];
-    float z = focus[2] - eye[2];
-    const float toDegrees = 57.2957795f;
-    viewport_setPosition_vec3f(eye);
-    viewport_setRotation_f3(atan2f(y, hypotf(x, z)) * toDegrees, atan2f(-x, -z) * toDegrees, 0.0f);
-    if (!sCameraFovApplied) {
-        sHostCameraFov = viewport_getFOVy();
-        sCameraFovApplied = true;
-    }
-    viewport_setFOVy(sMario.cameraFov);
-    return true;
-}
+    playerPosition_get(position);
+    position[1] += (probe ? 33.0f : 75.0f) * SK64_MARIO_SCALE;
+    if (probe == 0) return true;
 
-void sk64Player_restoreCameraFov(void) {
-    if (sCameraFovApplied) {
-        viewport_setFOVy(sHostCameraFov);
-        sCameraFovApplied = false;
-        sCameraClearance = 0.0f;
+    enum hitbox_e hitbox;
+    sk64Player_getHitbox(NULL, &hitbox);
+    if (hitbox == HITBOX_1_BEAK_BUSTER || (!sMario.grounded && sMario.velocity[1] < 0.0f)) {
+        position[1] = playerPosition_getY() + 10.0f;
     }
+    if (hitbox == HITBOX_4_CLAW || hitbox == HITBOX_5_PECK || hitbox == HITBOX_2_BEAK_BARGE) {
+        const float angle = sMario.faceAngle[1] * (6.28318530718f / 65536.0f);
+        position[0] += 32.0f * sinf(angle);
+        position[2] += 32.0f * cosf(angle);
+    }
+    return true;
 }
 
 enum { MARIO_JOINT_COUNT = 20, MAX_MARIO_DRAWS = 32 };
@@ -369,7 +366,7 @@ static void setMicrocode(Gfx **gfx, UcodeHandlers microcode) {
     ++*gfx;
 }
 
-bool sk64Player_draw(Gfx **gfx, Mtx **mtx) {
+bool sk64Player_draw(Gfx **gfx, Mtx **mtx, const f32 origin[3]) {
     if (!sGameplayPlayer || (getGameMode() != GAME_MODE_3_NORMAL && getGameMode() != GAME_MODE_4_PAUSED)) return false;
     if (!sModelLoadAttempted) {
         sModelLoadAttempted = true;
@@ -383,6 +380,7 @@ bool sk64Player_draw(Gfx **gfx, Mtx **mtx) {
         if (!parts[i]) return false;
     }
     float matrices[MARIO_JOINT_COUNT][4][4];
+    float pivot[3];
     enum bs_e state = bs_getState();
     if (!sActive || !marioControlsState(state) || !sk64_sample_pose(sJoints, MARIO_JOINT_COUNT, matrices)) {
         SK64HostPose pose = SK64_HOST_IDLE;
@@ -395,11 +393,12 @@ bool sk64Player_draw(Gfx **gfx, Mtx **mtx) {
                 if (baphysics_get_horizontal_velocity() > 30.0f) pose = SK64_HOST_WALK;
                 break;
         }
-        float position[3];
-        playerPosition_get(position);
+        playerPosition_get(pivot);
         s16 angle = (s16)(s32)(yaw_get() * (65536.0f / 360.0f));
         if (!sk64_sample_host_pose(sJoints, MARIO_JOINT_COUNT, matrices, pose,
-                                  position, angle, state == sHostState ? sHostStateFrames : 0.0f)) return false;
+                                  pivot, angle, state == sHostState ? sHostStateFrames : 0.0f)) return false;
+    } else {
+        memcpy(pivot, sMario.position, sizeof(pivot));
     }
 
     float camera[3];
@@ -411,7 +410,11 @@ bool sk64Player_draw(Gfx **gfx, Mtx **mtx) {
     gSPClearGeometryMode((*gfx)++, G_FOG | G_CULL_FRONT);
     gSPSetGeometryMode((*gfx)++, G_ZBUFFER | G_SHADE | G_SHADING_SMOOTH | G_LIGHTING | G_CULL_BACK);
     for (u32 i = 0; i < MARIO_JOINT_COUNT; ++i) {
-        for (int axis = 0; axis < 3; ++axis) matrices[i][3][axis] -= camera[axis];
+        for (int axis = 0; axis < 3; ++axis) {
+            for (int basis = 0; basis < 3; ++basis) matrices[i][basis][axis] *= SK64_MARIO_SCALE;
+            matrices[i][3][axis] = origin[axis] - camera[axis] +
+                                  SK64_MARIO_SCALE * (matrices[i][3][axis] - pivot[axis]);
+        }
     }
     FrameInterpolation_RecordOpenChild("SK64Mario", 0);
     for (u32 i = 0; i < sDrawCount; ++i) {

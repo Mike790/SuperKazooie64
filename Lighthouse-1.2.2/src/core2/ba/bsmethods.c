@@ -307,7 +307,9 @@ void func_80295C14(void){
     }
     playerPosition_applyOffset();
 #ifdef SK64_TRANSPLANT
-    if (!marioActive)
+    if (marioActive) {
+        sk64Player_updateHostFloor();
+    } else
 #endif
     {
         bafalldamage_update();

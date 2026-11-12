@@ -5,6 +5,7 @@
 
 #include "core2/ba/physics.h"
 #include "core2/yaw.h"
+#include "port/SK64Player.h"
 
 /*.data*/
 const f32 D_80364990 = 400.0f;
@@ -48,6 +49,9 @@ void func_8029FB30(void) {
 }
 
 s32 func_8029FC4C(void){
+#ifdef SK64_TRANSPLANT
+    if (sk64Player_groundPoundImpact()) return true;
+#endif
     return D_8037D2B8;
 }
 

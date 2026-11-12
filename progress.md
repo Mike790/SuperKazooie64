@@ -1,5 +1,13 @@
 # Super Kazooie 64 progress
 
+## 2026-11-11 · Attacks, Jiggy puzzles, and Banjo’s camera
+
+- Restored Lighthouse’s Banjo camera and fed its view direction into Mario’s original movement code. Mario still uses the imported moves and sound cues.
+- Routed attack contact into Lighthouse’s enemy and breakable handlers. A live test defeated a Grublin and broke a Quarrie rock with punches. Ground pound now preserves impact contact and uses Banjo’s impact radius. A live ground pound pressed the Mumbo’s Mountain witch switch.
+- Passed pending Jiggy pickups to the host celebration and restored the floor probe used by puzzle podiums. In a live test, Mario collected the lair Jiggy, finished the celebration, and spent the piece to complete the Mumbo’s Mountain puzzle.
+- Reduced Mario’s rendered size and wall and ceiling clearances by 10 percent. Mario’s model now uses the host’s render position during scripted transitions. A live test entered Banjo’s house through its front door, and the smoke test passed a low-clearance doorway.
+- The live tests used a separate executable and skipped cutscenes. The playable executable uses normal file select and player input.
+
 ## 2026-11-11 · Restored manual play in the staged build
 
 - The previous staging run reused two compiled objects from the bridge test after the source files were restored with older timestamps. Those objects retained the scripted walk and teleport.

@@ -3,6 +3,7 @@
 #include "functions.h"
 #include "variables.h"
 #include "version.h"
+#include "port/SK64Player.h"
 
 //CollisionParams = u16 packed bitwise as (aaaa bbcc cdde eeff)
 
@@ -292,6 +293,31 @@ void func_8033D2F4(void) {
     }
 }
 
+#ifdef SK64_TRANSPLANT
+static s32 marioAttackCollision(const CollisionTable *table, enum hitbox_e hitbox) {
+    for (s32 i = 0; i < 7; ++i) {
+        if (D_80371DC0[i].unk4 != hitbox) continue;
+        // The union bits alone do not define a response for this attack.
+        const CollisionParams *params = (const CollisionParams *)&table->collisionTypes[i];
+        if ((table->collisionTypes[i] & ~table->collisionUnion) &&
+            (hitbox != HITBOX_A_FAST_FALLING || params->hitsToTrigger || params->damageToPlayer)) {
+            return i;
+        }
+        break;
+    }
+    // Breakables and some enemies accept only particular Banjo moves. Reuse
+    // their destructive melee response when Mario has no corresponding one.
+    // Switch activation still requires the target's designated hitbox.
+    for (s32 i = 0; i < 5; ++i) {
+        const CollisionParams *params = (const CollisionParams *)&table->collisionTypes[i];
+        if (params->nextState == MARKER_COLLISION_FUNC_2_DIE && params->hitsToTrigger && !params->damageToPlayer) {
+            return i;
+        }
+    }
+    return -1;
+}
+#endif
+
 bool func_8033D410(ActorMarker *arg0, ActorMarker *arg1) {
     s32 var_s2;
     s32 collision_index;
@@ -302,6 +328,23 @@ bool func_8033D410(ActorMarker *arg0, ActorMarker *arg1) {
     if (collision_index == -1) {
         return FALSE;
     }
+#ifdef SK64_TRANSPLANT
+    enum hitbox_e hitbox;
+    if (arg0 && arg0 == baMarker_get() && sk64Player_getHitbox(arg1, &hitbox) && hitbox != HITBOX_0_NONE) {
+        s32 response = marioAttackCollision(&collision_table[collision_index], hitbox);
+        if (response >= 0) {
+            CollisionTable *table = &collision_table[collision_index];
+            u16 *params = table->collisionTypes + response;
+            u16 *playerParams = params;
+            if (hitbox == HITBOX_A_FAST_FALLING && (table->jumpOnTop & ~table->collisionUnion)) {
+                playerParams = &table->jumpOnTop;
+            }
+            func_80330078(arg1, arg0, params);
+            func_80330078(arg0, arg1, playerParams);
+            return TRUE;
+        }
+    }
+#endif
     for(var_s2 = 0; var_s2 < 11; var_s2++){
         if ((collision_table[collision_index].collisionTypes[var_s2] != 0) && (D_80371DC0[var_s2].unk0(arg0, arg1) == D_80371DC0[var_s2].unk4)) {
             func_80330078(arg1, arg0, collision_table[collision_index].collisionTypes + var_s2);

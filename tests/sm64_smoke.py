@@ -9,7 +9,8 @@ root = Path(__file__).resolve().parent.parent
 class Surface(c.Structure):
     _fields_ = [('vertices', (c.c_int16*3)*3), ('type', c.c_int16), ('terrain', c.c_uint16)]
 class Input(c.Structure):
-    _fields_ = [('stickX', c.c_int16), ('stickY', c.c_int16), ('buttons', c.c_uint16), ('waterHeight', c.c_float)]
+    _fields_ = [('stickX', c.c_int16), ('stickY', c.c_int16), ('buttons', c.c_uint16),
+                ('waterHeight', c.c_float), ('viewYaw', c.c_int16), ('useHostCamera', c.c_uint8)]
 class State(c.Structure):
     _fields_ = [('position', c.c_float*3), ('velocity', c.c_float*3), ('cameraPosition', c.c_float*3),
                 ('cameraFocus', c.c_float*3), ('cameraFov', c.c_float), ('faceAngle', c.c_int16*3),
@@ -29,15 +30,16 @@ dll.sk64_sample_host_pose.argtypes = [c.POINTER(Joint), c.c_uint32, c.POINTER(Ma
                                     c.c_int, c.POINTER(c.c_float), c.c_int16, c.c_float]
 dll.sk64_next_sound.restype = c.c_uint32
 dll.sk64_attack_at.argtypes = [c.POINTER(c.c_float)]
-assert dll.sk64_abi_version() == 2
+assert dll.sk64_abi_version() == 3
 assert dll.sk64_load_animations(str(root/'playable/mario-animations.bin').encode()) == 209
 floor = (Surface*2)()
 for s, vs in zip(floor, [[(-8000,0,-8000),(-8000,0,8000),(8000,0,8000)], [(-8000,0,-8000),(8000,0,8000),(8000,0,-8000)]]):
     for v, xyz in zip(s.vertices, vs): v[:] = xyz
 assert dll.sk64_set_surfaces(floor, 2) == 2
-def tick(x=0,y=0,buttons=0,water=-11000):
+def tick(x=0,y=0,buttons=0,water=-11000,view_yaw=None):
     state = State()
-    assert dll.sk64_tick(c.byref(Input(x,y,buttons,water)), c.byref(state))
+    inputs = Input(x, y, buttons, water, view_yaw or 0, view_yaw is not None)
+    assert dll.sk64_tick(c.byref(inputs), c.byref(state))
     assert all(math.isfinite(v) for v in [*state.position, *state.cameraPosition, *state.cameraFocus])
     assert 0 <= state.animation < 209, state.animation
     return state
@@ -86,8 +88,40 @@ for _ in range(25):
         break
 target = (c.c_float*3)(*state.position)
 target[1] -= 25.0
-assert dll.sk64_attack_at(target) == 2
+assert dll.sk64_attack_at(target) == 3  # SK64_ATTACK_GROUND_POUND
 report['ground_pound_hitbox'] = True
+for _ in range(40):
+    state = tick()
+    if state.grounded:
+        break
+assert state.action == 0x0080023C
+for _ in range(3):
+    assert dll.sk64_attack_at(state.position) == 3
+    state = tick()
+report['ground_pound_landing_hitbox'] = True
+
+def attack_in_front(state):
+    angle = state.faceAngle[1] * math.tau / 65536
+    target = (c.c_float*3)(state.position[0] + 35 * math.sin(angle),
+                           state.position[1],
+                           state.position[2] + 35 * math.cos(angle))
+    return dll.sk64_attack_at(target)
+
+reset()
+tick(buttons=0x4000)
+assert 1 in [attack_in_front(tick()) for _ in range(12)]  # Punch
+reset()
+tick(buttons=0x8000)
+tick(buttons=0x4000)
+assert 2 in [attack_in_front(tick()) for _ in range(12)]  # Jump kick
+reset()
+for _ in range(45):
+    tick(y=80)
+for _ in range(5):
+    tick(y=80, buttons=0x8000)
+tick(y=80, buttons=0x4000)
+assert 4 in [attack_in_front(tick(y=80)) for _ in range(12)]  # Dive
+report['punch_kick_and_dive_hitboxes'] = True
 
 model = (root/'playable/mario-model.bin').read_bytes()
 magic, joint_count, _ = struct.unpack_from('<8sII', model)
@@ -116,6 +150,12 @@ for _ in range(15): after = tick()
 assert math.dist(before.cameraPosition, after.cameraPosition) > 100
 report['camera_c_left_displacement'] = math.dist(before.cameraPosition, after.cameraPosition)
 
+reset()
+for _ in range(60):
+    state = tick(y=80, view_yaw=0x4000)
+assert state.position[0] < -600 and abs(state.velocity[2]) < 1
+report['host_camera_relative_movement'] = True
+
 overlapping = (Surface*3)()
 overlapping[0], overlapping[1] = floor
 for vertex, xyz in zip(overlapping[2].vertices, [(-800, 200, -800), (-800, -400, 800), (800, -400, 0)]):
@@ -124,6 +164,19 @@ assert dll.sk64_set_surfaces(overlapping, 3) == 3
 reset()
 assert abs(tick().position[1]) < .01
 report['overlapping_floor'] = True
+
+doorway = (Surface*4)()
+doorway[0], doorway[1] = floor
+for surface, vertices in zip(doorway[2:], [[(-300,152,100),(300,152,600),(-300,152,600)],
+                                           [(-300,152,100),(300,152,100),(300,152,600)]]):
+    for vertex, xyz in zip(surface.vertices, vertices):
+        vertex[:] = xyz
+assert dll.sk64_set_surfaces(doorway, 4) == 4
+reset()
+for _ in range(40):
+    state = tick(y=80, view_yaw=-0x8000)
+assert state.position[2] > 650
+report['doorway_clearance'] = True
 
 for surface in floor:
     for vertex in surface.vertices:

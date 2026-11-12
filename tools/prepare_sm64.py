@@ -57,6 +57,13 @@ for path in files:
     }
 ''' + data[end:]
         data = data.replace('find the first floor under a given point', 'find the highest floor under a given point')
+    if relative.as_posix() == 'src/game/mario_step.c':
+        # Scale only body clearance for Banjo's doorways, leaving move physics intact.
+        data = '#include "sk64.h"\n' + data
+        data = re.sub(r'(resolve_and_return_wall_collisions\(nextPos, )(\d+\.0f), (\d+\.0f)\)',
+                      r'\g<1>\2 * SK64_MARIO_SCALE, \3 * SK64_MARIO_SCALE)', data)
+        data = re.sub(r'160\.0f(?= [><]=? ceilHeight)|(?<=ceilHeight - floorHeight > )160\.0f',
+                      '160.0f * SK64_MARIO_SCALE', data)
     # These are host plugin events, not Mario action logic. Keep vanilla branches active.
     if relative.as_posix() == 'src/game/game_values.h':
         data = data.replace('s32 game_value(s32 id, s32 vanilla);', 's32 game_value(s32 id, s32 vanilla);')

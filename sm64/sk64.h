@@ -5,6 +5,7 @@ extern "C" {
 #endif
 
 #define SK64_WORLD_LIMIT 32768
+#define SK64_MARIO_SCALE 0.90f
 #ifdef SK64_BUILD
 #define SK64_API __declspec(dllexport)
 #else
@@ -24,6 +25,8 @@ typedef struct {
     int16_t stickX, stickY;
     uint16_t buttons;
     float waterHeight;
+    int16_t viewYaw;
+    uint8_t useHostCamera;
 } SK64Input;
 typedef struct {
     float position[3], velocity[3];
@@ -39,6 +42,7 @@ typedef struct {
 typedef enum {
     SK64_ATTACK_NONE,
     SK64_ATTACK_STRIKE,
+    SK64_ATTACK_KICK,
     SK64_ATTACK_GROUND_POUND,
     SK64_ATTACK_FAST,
     SK64_ATTACK_STOMP

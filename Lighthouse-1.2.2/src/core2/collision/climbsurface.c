@@ -83,14 +83,26 @@ void func_80293440(void){
      }
 }
 
+static void updatePlayerFloorProbe(f32 position[3]) {
+    func_8031C618(D_8037C200, position);
+    func_8031C638(D_8037C200, baMarker_8028D694());
+    func_8031C44C(D_8037C200);
+}
+
+#ifdef SK64_TRANSPLANT
+void sk64Player_updateHostFloor(void) {
+    f32 position[3];
+    playerPosition_get(position);
+    updatePlayerFloorProbe(position);
+}
+#endif
+
 void func_8029350C(f32 *arg0) {
     f32 sp3C[3];
     f32 sp38;
     u8 temp_v0;
 
-    func_8031C618(D_8037C200, arg0);
-    func_8031C638(D_8037C200, baMarker_8028D694());
-    func_8031C44C(D_8037C200);
+    updatePlayerFloorProbe(arg0);
     sp38 = floor_getXPosition(D_8037C200);
     func_8031C5AC(D_8037C200, sp3C);
     temp_v0 = D_8037C279;
