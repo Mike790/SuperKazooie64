@@ -1,5 +1,11 @@
 # Super Kazooie 64 progress
 
+## 2026-11-13 · Closed doors and room-entry animations
+
+- Mario's wall checks now sweep against live Lighthouse props, including moving doors. In Gobi's Valley, the closed Sun Door stopped Mario. After the door opened, the same input took him through the normal entrance into the Memory Game pyramid.
+- Restored Mario's vertical animation translation during scripted movement and added floor clearance for room entrances. Checked the entry sequence in the Memory Game pyramid and verified that Mario lands and stays grounded on Gobi's Valley's sloped Flight Pad.
+- The standalone smoke tests cover host wall collision with a closed and open doorway, raised-floor landing, and the scripted pose's root height.
+
 ## 2026-11-13 · Talon Trot slopes, pads, and door thresholds
 
 - Restored Banjo’s original slope flags. In Mumbo’s Mountain, Banjo slid back down a Talon Trot slope on foot and climbed the same slope with Talon Trot. Mario also climbed it with his own moveset.

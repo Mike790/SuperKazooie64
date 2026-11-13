@@ -316,7 +316,7 @@ void func_80295C14(void){
         func_80293F0C();
     }
 #ifdef SK64_TRANSPLANT
-    sk64Player_updateScriptedFloor();
+    sk64Player_updateRenderFloor();
 #endif
     pitch_update();
     roll_update();

@@ -34,6 +34,15 @@ for path in files:
                       data, count=1, flags=re.M)
         data = '#include "sk64.h"\n' + data
     if relative.as_posix() == 'src/engine/surface_collision.c':
+        wall_query = data.index('s32 find_wall_collisions(struct WallCollisionData *colData)')
+        data = data[:wall_query] + ('int sk64_check_host_wall(struct WallCollisionData *collision);\n\n'
+                                    + data[wall_query:])
+        start = data.index('    // Increment the debug tracker.', wall_query)
+        data = data[:start] + '''    if (!gCheckingSurfaceCollisionsForCamera) {
+        numCollisions += sk64_check_host_wall(colData);
+    }
+
+''' + data[start:]
         # Banjo's bridge deck overlaps a steeper floor whose first vertex
         # sorts ahead of the deck. Compare actual heights at the query point.
         floor_query = data.index('struct Surface *find_floor_from_list(')
@@ -66,6 +75,10 @@ for path in files:
         sk64_check_host_floor(xPos, yPos, zPos, &height, &floor);
     }
 ''' + data[start:]
+    if relative.as_posix() == 'src/game/mario.c':
+        data = '#include "sk64.h"\n' + data
+        data = re.sub(r'(f32_find_wall_collision\(&m->pos\[0\], &m->pos\[1\], &m->pos\[2\], )(\d+\.0f), (\d+\.0f)\)',
+                      r'\g<1>\2 * SK64_MARIO_SCALE, \3 * SK64_MARIO_SCALE)', data)
     if relative.as_posix() == 'src/game/mario_step.c':
         # Scale only body clearance for Banjo's doorways, leaving move physics intact.
         data = '#include "sk64.h"\n' + data

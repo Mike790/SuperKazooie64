@@ -11,6 +11,7 @@
 #include "core1/joy.h"
 #include "core2/core2.h"
 #include "core2/abilityprogress.h"
+#include "core2/ba/drone.h"
 #include "core2/ba/physics.h"
 #include "core2/gc/transition.h"
 #include "core2/yaw.h"
@@ -30,7 +31,7 @@ static bool sGroundPoundImpact;
 static bool sGameplayPlayer;
 static bool sAnimationLoadAttempted;
 static bool sAnimationsLoaded;
-static float sScriptedFloorLift;
+static float sRenderFloorLift;
 static double sAccumulator;
 static u16 sPendingPresses;
 static u16 sPreviousButtons;
@@ -65,7 +66,7 @@ void sk64Player_reset(void) {
     sMapLoaded = false;
     sActive = false;
     sGameplayPlayer = false;
-    sScriptedFloorLift = 0.0f;
+    sRenderFloorLift = 0.0f;
     sHostState = BS_0_NONE;
     sHostStateFrames = 0.0f;
 }
@@ -158,20 +159,65 @@ static int probeHostFloor(float x, float z, float top, float bottom, float *heig
     float end[] = {x, bottom, z};
     // Use the host's player collision mask and exclude water surfaces.
     u32 mask = baMarker_8028D694() | 0x001E0000;
-    if (!func_80320B98(start, end, normal, mask) || normal[1] < 0.432f) return false;
-    *height = end[1];
+    // A downward ray can meet a steep face before it reaches the floor.
+    while (start[1] > bottom && func_80320B98(start, end, normal, mask)) {
+        if (normal[1] >= 0.432f) {
+            *height = end[1];
+            return true;
+        }
+        start[1] = fminf(start[1], end[1]) - 0.05f;
+        end[1] = bottom;
+    }
+    return false;
+}
+
+static int sweepHostWall(const float from[3], float to[3], float radius, float normal[3]) {
+    // Keep the sphere at the probe height so a landing remains a floor contact.
+    float start[] = {from[0], to[1], from[2]};
+    float end[] = {to[0], to[1], to[2]};
+    if (start[0] == end[0] && start[2] == end[2]) return false;
+
+    const u32 mask = baMarker_8028D694() | 0x001E0000;
+    if (!sk64Player_sweepProps(start, end, radius, normal, mask) || fabsf(normal[1]) >= 0.432f) {
+        return false;
+    }
+
+    // Retain movement along the wall when walking into it at an angle.
+    const float length = hypotf(normal[0], normal[2]);
+    if (length < 0.001f) return false;
+    normal[0] /= length;
+    normal[1] = 0.0f;
+    normal[2] /= length;
+    float remainingX = to[0] - end[0];
+    float remainingZ = to[2] - end[2];
+    float inward = remainingX * normal[0] + remainingZ * normal[2];
+    if (inward < 0.0f) {
+        float slide[] = {to[0] - inward * normal[0], to[1], to[2] - inward * normal[2]};
+        float slideNormal[3];
+        sk64Player_sweepProps(end, slide, radius, slideNormal, mask);
+        memcpy(end, slide, sizeof(end));
+    }
+    to[0] = end[0];
+    to[2] = end[2];
     return true;
 }
 
-void sk64Player_updateScriptedFloor(void) {
-    sScriptedFloorLift = 0.0f;
-    // A scripted walk can interpolate below a raised threshold to reach its trigger.
-    if (!sGameplayPlayer || sActive || bs_getState() != BS_98_WALK_DRONE || player_inWater()) return;
+void sk64Player_updateRenderFloor(void) {
+    sRenderFloorLift = 0.0f;
+    if (!sGameplayPlayer || player_inWater()) return;
+
+    const enum bs_e state = bs_getState();
+    const bool scriptedWalk = state == BS_98_WALK_DRONE &&
+        (badrone_get_type() == BA_DRONE_GOTO || badrone_get_type() == BA_DRONE_ENTER);
+    const bool transitioning = (!sActive && gctransition_active()) || scriptedWalk;
+    if (!transitioning && !(sActive && sMario.grounded)) return;
 
     float position[3], height, normal[3];
     playerPosition_get(position);
-    if (probeHostFloor(position[0], position[2], position[1] + 56.0f, position[1], &height, normal)) {
-        sScriptedFloorLift = height - position[1];
+    // Preserve the scripted path, including transitions whose entrance is below the floor.
+    float reach = transitioning ? 160.0f : 78.0f;
+    if (probeHostFloor(position[0], position[2], position[1] + reach, position[1], &height, normal)) {
+        sRenderFloorLift = height - position[1];
     }
 }
 
@@ -252,6 +298,7 @@ bool sk64Player_update(void) {
         sAnimationLoadAttempted = true;
         sAnimationsLoaded = sk64_load_animations("mario-animations.bin") == 209;
         sk64_set_floor_probe(probeHostFloor);
+        sk64_set_wall_sweep(sweepHostWall);
         if (!sAnimationsLoaded) fprintf(stderr, "SK64: could not load mario-animations.bin\n");
     }
     if (!sAnimationsLoaded) return false;
@@ -453,6 +500,7 @@ bool sk64Player_draw(Gfx **gfx, Mtx **mtx, const f32 origin[3]) {
     }
     float matrices[MARIO_JOINT_COUNT][4][4];
     float pivot[3];
+    float walkLift = 0.0f;
     enum bs_e state = bs_getState();
     if (!sActive || !marioControlsState(state) || !sk64_sample_pose(sJoints, MARIO_JOINT_COUNT, matrices)) {
         SK64HostPose pose = SK64_HOST_IDLE;
@@ -462,7 +510,11 @@ bool sk64Player_draw(Gfx **gfx, Mtx **mtx, const f32 origin[3]) {
             case BS_7F_DIVE_OW: pose = SK64_HOST_WATER_HURT; break;
             case BS_44_JIG_JIGGY: case BS_34_JIG_NOTEDOOR: pose = SK64_HOST_CELEBRATE; break;
             default:
-                if (baphysics_get_horizontal_velocity() > 30.0f) pose = SK64_HOST_WALK;
+                if (baphysics_get_horizontal_velocity() > 30.0f) {
+                    pose = SK64_HOST_WALK;
+                    // The stock walking cycle dips the sole below its standing height.
+                    if (state == BS_98_WALK_DRONE) walkLift = 5.0f;
+                }
                 break;
         }
         playerPosition_get(pivot);
@@ -487,7 +539,7 @@ bool sk64Player_draw(Gfx **gfx, Mtx **mtx, const f32 origin[3]) {
             matrices[i][3][axis] = origin[axis] - camera[axis] +
                                   SK64_MARIO_SCALE * (matrices[i][3][axis] - pivot[axis]);
         }
-        if (state == BS_98_WALK_DRONE) matrices[i][3][1] += sScriptedFloorLift;
+        matrices[i][3][1] += sRenderFloorLift + walkLift;
     }
     FrameInterpolation_RecordOpenChild("SK64Mario", 0);
     for (u32 i = 0; i < sDrawCount; ++i) {

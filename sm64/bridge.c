@@ -16,6 +16,7 @@
 #include "game/mario_misc.h"
 #include "game/object_list_processor.h"
 #include "engine/surface_load.h"
+#include "engine/surface_collision.h"
 #include "engine/math_util.h"
 #include "engine/graph_node.h"
 
@@ -41,7 +42,8 @@ SpatialPartitionCell gDynamicSurfacePartition[NUM_CELLS][NUM_CELLS];
 static struct Surface* sSurfaces;
 static struct SurfaceNode* sNodes;
 static SK64FloorProbe sFloorProbe;
-static bool sProbeHostFloor;
+static SK64WallSweep sWallSweep;
+static bool sQueryHostCollision;
 static struct Animation sAnimations[256];
 static void* sAnimationData[256];
 static int sAnimationsLoaded;
@@ -55,16 +57,41 @@ void adjust_analog_stick(struct Controller* controller);
 u32 determine_interaction(struct MarioState *m, struct Object *o);
 
 void sk64_set_floor_probe(SK64FloorProbe probe) { sFloorProbe = probe; }
+void sk64_set_wall_sweep(SK64WallSweep sweep) { sWallSweep = sweep; }
+
+int sk64_check_host_wall(struct WallCollisionData* collision) {
+    // Air and ground steps retain the results of both body probes.
+    static struct Surface walls[4];
+    static unsigned nextWall;
+    if (!sQueryHostCollision || !sWallSweep) return 0;
+
+    const float offset = collision->offsetY;
+    const float radius = collision->radius;
+    float from[3] = {gMarioState->pos[0], gMarioState->pos[1] + offset, gMarioState->pos[2]};
+    float to[3] = {collision->x, collision->y + offset, collision->z};
+    float normal[3];
+    if (!sWallSweep(from, to, radius, normal)) return 0;
+
+    collision->x = to[0];
+    collision->y = to[1] - offset;
+    collision->z = to[2];
+    struct Surface* wall = &walls[nextWall++ % 4];
+    wall->normal.x = normal[0];
+    wall->normal.y = normal[1];
+    wall->normal.z = normal[2];
+    if (collision->numWalls < 4) collision->walls[collision->numWalls++] = wall;
+    return 1;
+}
 
 // The imported queries can keep the current floor while testing nearby positions.
 void sk64_check_host_floor(float x, float y, float z, float* height, struct Surface** floor) {
     static struct Surface planes[16];
     static unsigned nextPlane;
-    if (!sProbeHostFloor || !sFloorProbe) return;
+    if (!sQueryHostCollision || !sFloorProbe) return;
 
     float hit, normal[3];
-    float top = y + 56.0f;
-    float bottom = fmaxf(*height + 1.0f, y - 160.0f);
+    float top = y + 78.0f;
+    float bottom = fmaxf(*height + 0.01f, y - 160.0f);
     if (bottom >= top || !sFloorProbe(x, z, top, bottom, &hit, normal)) return;
 
     struct Surface* plane = &planes[nextPlane++ % 16];
@@ -230,9 +257,9 @@ int sk64_reset(float x, float y, float z, int16_t yaw) {
     vec3s_set(gMarioSpawnInfo->startAngle, 0, yaw, 0);
     vec3f_set(gMarioObject->header.gfx.scale, 1, 1, 1);
     init_mario_from_save_file();
-    sProbeHostFloor = true;
+    sQueryHostCollision = true;
     init_mario();
-    sProbeHostFloor = false;
+    sQueryHostCollision = false;
     if (!gMarioState->floor) return 0;
     vec3f_set(gMarioState->pos, x, fmaxf(y, gMarioState->floorHeight), z);
     reset_camera(&sCamera);
@@ -279,9 +306,9 @@ int sk64_tick(const SK64Input* input, SK64State* output) {
     sWaterRegion[6] = (s16)input->waterHeight;
     gGlobalTimer++; gAreaUpdateCounter++;
     gCurrentObject = gMarioObject;
-    sProbeHostFloor = true;
+    sQueryHostCollision = true;
     execute_mario_action(gMarioObject);
-    sProbeHostFloor = false;
+    sQueryHostCollision = false;
     if (!gMarioState->floor) return 0;
     struct AnimInfo* a = &gMarioObject->header.gfx.animInfo;
     if (a->curAnim) { a->animFrame = geo_update_animation_frame(a, &a->animFrameAccelAssist); a->animTimer = gAreaUpdateCounter; }
@@ -398,5 +425,6 @@ int sk64_sample_host_pose(const SK64Joint* joints, uint32_t count, float matrice
     Mat4 root;
     mtxf_rotate_zxy_and_translate(root, translation, rotation);
     mtxf_scale_vec3f(root, root, scale);
-    return sample_pose(joints, count, matrices, root, animation, frame, 0);
+    // Use the same animation translation height as init_mario_from_save_file.
+    return sample_pose(joints, count, matrices, root, animation, frame, 189);
 }

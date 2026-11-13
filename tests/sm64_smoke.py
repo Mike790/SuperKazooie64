@@ -34,6 +34,10 @@ FloorProbe = c.CFUNCTYPE(c.c_int, c.c_float, c.c_float, c.c_float, c.c_float,
                         c.POINTER(c.c_float), c.POINTER(c.c_float))
 dll.sk64_set_floor_probe.argtypes = [FloorProbe]
 dll.sk64_set_floor_probe.restype = None
+WallSweep = c.CFUNCTYPE(c.c_int, c.POINTER(c.c_float), c.POINTER(c.c_float),
+                        c.c_float, c.POINTER(c.c_float))
+dll.sk64_set_wall_sweep.argtypes = [WallSweep]
+dll.sk64_set_wall_sweep.restype = None
 assert dll.sk64_abi_version() == 3
 assert dll.sk64_load_animations(str(root/'playable/mario-animations.bin').encode()) == 209
 floor = (Surface*2)()
@@ -75,6 +79,27 @@ for _ in range(40): state = tick(0, 80)
 assert state.grounded and abs(state.position[1]) < .01
 dll.sk64_set_floor_probe(FloorProbe())
 report['raised_host_floor'] = True
+reset()
+
+door_closed = True
+
+@WallSweep
+def door_wall(start, end, radius, normal):
+    limit = 160 - radius
+    if door_closed and 0 < end[1] < 180 and start[2] <= limit < end[2]:
+        end[2] = limit
+        normal[0], normal[1], normal[2] = 0, 0, -1
+        return 1
+    return 0
+
+dll.sk64_set_wall_sweep(door_wall)
+for _ in range(40): state = tick(y=-80, view_yaw=0)
+assert 80 < state.position[2] < 160, state.position[2]
+door_closed = False
+for _ in range(20): state = tick(y=-80, view_yaw=0)
+assert state.position[2] > 200, state.position[2]
+dll.sk64_set_wall_sweep(WallSweep())
+report['host_door_closed_and_open'] = True
 reset()
 
 for _ in range(60): state = tick(0,80)
@@ -154,6 +179,11 @@ magic, joint_count, _ = struct.unpack_from('<8sII', model)
 assert magic == b'SK64MD01' and joint_count == 20
 joints = (Joint*joint_count).from_buffer_copy(model, 16)
 pose = (Matrix*joint_count)()
+origin = (c.c_float*3)(0, 0, 0)
+for host_action in (0, 1):  # Idle and walk, used during room transitions.
+    assert dll.sk64_sample_host_pose(joints, joint_count, pose, host_action, origin, 0, 0)
+    assert pose[0][3][1] > 35, pose[0][3][1]
+report['host_pose_root_height'] = True
 reset()
 assert dll.sk64_sample_pose(joints, joint_count, pose)
 idle_pose = bytes(pose)

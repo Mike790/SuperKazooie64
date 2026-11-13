@@ -2,6 +2,7 @@
 #include <ultra64.h>
 #include "functions.h"
 #include "variables.h"
+#include "port/SK64Player.h"
 
 extern ActorProp * func_80303F7C(ActorMarker *, f32, s32, s32);
 extern ActorProp *func_80303FE4(ActorMarker *, f32, s32);
@@ -149,6 +150,22 @@ BKCollisionTriangle *func_80320C94(f32 arg0[3], f32 arg1[3], f32 arg2, f32 arg3[
     }
     return var_s7;
 }
+
+#ifdef SK64_TRANSPLANT
+extern BKCollisionTriangle *mapModel_intersectMovingSphere(f32[3], f32[3], f32, f32[3], s32, s32);
+
+bool sk64Player_sweepProps(float from[3], float to[3], float radius, float normal[3], u32 flags) {
+    bool hit = false;
+    for (Struct_core2_999A0_0 *source = D_80383230.unk0; source < D_80383230.unk80; ++source) {
+        // Mario's imported wall checks already handle the static map.
+        if (source->unk4 && source->unk4 != (Method_Core2_999A0_1)mapModel_intersectMovingSphere &&
+            source->unk4(from, to, radius, normal, 5, flags)) {
+            hit = true;
+        }
+    }
+    return hit;
+}
+#endif
 
 BKCollisionTriangle *func_80320DB0(f32 arg0[3], f32 arg1, f32 arg2[3], u32 arg3) {
     Struct_core2_999A0_0 *var_s0;
