@@ -146,11 +146,6 @@ void func_80294BDC(void) {
                 }
             }
         }
-        // Banjo can walk on the slopes normally reserved for Talon Trot.
-        // Keep the steeper 0x40 surfaces, which also make Talon Trot slide.
-        if (player_getTransformation() == TRANSFORM_1_BANJO) {
-            sp24 &= ~0x10;
-        }
         if (gsworld_getMap() == MAP_C_MM_TICKERS_TOWER) {
             // [port] v1.1 fix: instant slide on all slopes in termite mound
             // (v1.0 doubled the rate, v1.1 makes it immediate)

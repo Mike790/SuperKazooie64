@@ -30,6 +30,10 @@ dll.sk64_sample_host_pose.argtypes = [c.POINTER(Joint), c.c_uint32, c.POINTER(Ma
                                     c.c_int, c.POINTER(c.c_float), c.c_int16, c.c_float]
 dll.sk64_next_sound.restype = c.c_uint32
 dll.sk64_attack_at.argtypes = [c.POINTER(c.c_float)]
+FloorProbe = c.CFUNCTYPE(c.c_int, c.c_float, c.c_float, c.c_float, c.c_float,
+                        c.POINTER(c.c_float), c.POINTER(c.c_float))
+dll.sk64_set_floor_probe.argtypes = [FloorProbe]
+dll.sk64_set_floor_probe.restype = None
 assert dll.sk64_abi_version() == 3
 assert dll.sk64_load_animations(str(root/'playable/mario-animations.bin').encode()) == 209
 floor = (Surface*2)()
@@ -51,6 +55,28 @@ reset()
 state = tick()
 assert state.grounded and abs(state.position[1]) < .01
 report['idle'] = hex(state.action)
+
+# A raised Lighthouse prop competes with the imported ground beneath it.
+@FloorProbe
+def raised_floor(x, z, top, bottom, height, normal):
+    if abs(x) < 50 and abs(z) < 50 and bottom < 24 < top:
+        height[0] = 24
+        normal[0], normal[1], normal[2] = 0, 1, 0
+        return 1
+    return 0
+
+dll.sk64_set_floor_probe(raised_floor)
+reset()
+state = tick()
+assert state.grounded and abs(state.position[1] - 24) < .01
+heights = [tick(buttons=0x8000).position[1] for _ in range(40)]
+assert max(heights) > 124 and abs(heights[-1] - 24) < .01
+for _ in range(40): state = tick(0, 80)
+assert state.grounded and abs(state.position[1]) < .01
+dll.sk64_set_floor_probe(FloorProbe())
+report['raised_host_floor'] = True
+reset()
+
 for _ in range(60): state = tick(0,80)
 assert state.forwardVelocity > 25, state.forwardVelocity
 report['run_speed'] = state.forwardVelocity

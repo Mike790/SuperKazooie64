@@ -17,6 +17,8 @@ typedef struct {
     int16_t type;
     uint16_t terrain;
 } SK64Surface;
+typedef int (*SK64FloorProbe)(float x, float z, float top, float bottom,
+                              float* height, float normal[3]);
 typedef struct {
     int16_t translation[3];
     int16_t parent;
@@ -60,6 +62,7 @@ typedef enum {
 SK64_API unsigned sk64_abi_version(void);
 SK64_API int sk64_load_animations(const char* filename);
 SK64_API int sk64_set_surfaces(const SK64Surface*, uint32_t count);
+SK64_API void sk64_set_floor_probe(SK64FloorProbe probe);
 SK64_API int sk64_reset(float x, float y, float z, int16_t yaw);
 SK64_API int sk64_tick(const SK64Input*, SK64State*);
 SK64_API void sk64_set_health(int16_t health);

@@ -315,6 +315,9 @@ void func_80295C14(void){
         bafalldamage_update();
         func_80293F0C();
     }
+#ifdef SK64_TRANSPLANT
+    sk64Player_updateScriptedFloor();
+#endif
     pitch_update();
     roll_update();
     func_802993C8();//yaw update

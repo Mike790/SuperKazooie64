@@ -1,5 +1,11 @@
 # Super Kazooie 64 progress
 
+## 2026-11-13 · Talon Trot slopes, pads, and door thresholds
+
+- Restored Banjo’s original slope flags. In Mumbo’s Mountain, Banjo slid back down a Talon Trot slope on foot and climbed the same slope with Talon Trot. Mario also climbed it with his own moveset.
+- Added Lighthouse’s floor collision to Mario’s movement queries so raised props can support him. An isolated run verified that Mario landed and stayed grounded on the Shock Spring Pad in Treasure Trove Cove.
+- Corrected Mario’s draw height when a scripted walk puts him below a doorway floor. The test recorded the correction outside Banjo’s house and verified that Mario could enter the house normally. The standalone smoke test also passed the raised-floor landing and doorway clearance cases.
+
 ## 2026-11-11 · Switch between Mario and Banjo
 
 - Press the mapped N64 L button during normal movement to switch characters. The staged controls map it to E on keyboard and the left bumper on gamepad. Holding the button triggers one swap. Lighthouse’s L+R dialog skip still works.

@@ -30,6 +30,7 @@ static bool sGroundPoundImpact;
 static bool sGameplayPlayer;
 static bool sAnimationLoadAttempted;
 static bool sAnimationsLoaded;
+static float sScriptedFloorLift;
 static double sAccumulator;
 static u16 sPendingPresses;
 static u16 sPreviousButtons;
@@ -64,6 +65,7 @@ void sk64Player_reset(void) {
     sMapLoaded = false;
     sActive = false;
     sGameplayPlayer = false;
+    sScriptedFloorLift = 0.0f;
     sHostState = BS_0_NONE;
     sHostStateFrames = 0.0f;
 }
@@ -151,6 +153,28 @@ static float waterHeight(float position[3]) {
     return hit && (hit->flags & 0x001e0000) ? end[1] : NO_WATER;
 }
 
+static int probeHostFloor(float x, float z, float top, float bottom, float *height, float normal[3]) {
+    float start[] = {x, top, z};
+    float end[] = {x, bottom, z};
+    // Use the host's player collision mask and exclude water surfaces.
+    u32 mask = baMarker_8028D694() | 0x001E0000;
+    if (!func_80320B98(start, end, normal, mask) || normal[1] < 0.432f) return false;
+    *height = end[1];
+    return true;
+}
+
+void sk64Player_updateScriptedFloor(void) {
+    sScriptedFloorLift = 0.0f;
+    // A scripted walk can interpolate below a raised threshold to reach its trigger.
+    if (!sGameplayPlayer || sActive || bs_getState() != BS_98_WALK_DRONE || player_inWater()) return;
+
+    float position[3], height, normal[3];
+    playerPosition_get(position);
+    if (probeHostFloor(position[0], position[2], position[1] + 56.0f, position[1], &height, normal)) {
+        sScriptedFloorLift = height - position[1];
+    }
+}
+
 static void selectBanjo(enum bs_e hostState) {
     enum bs_e nextState = hostState;
     if (sActive) {
@@ -227,6 +251,7 @@ bool sk64Player_update(void) {
     if (!sAnimationLoadAttempted) {
         sAnimationLoadAttempted = true;
         sAnimationsLoaded = sk64_load_animations("mario-animations.bin") == 209;
+        sk64_set_floor_probe(probeHostFloor);
         if (!sAnimationsLoaded) fprintf(stderr, "SK64: could not load mario-animations.bin\n");
     }
     if (!sAnimationsLoaded) return false;
@@ -462,6 +487,7 @@ bool sk64Player_draw(Gfx **gfx, Mtx **mtx, const f32 origin[3]) {
             matrices[i][3][axis] = origin[axis] - camera[axis] +
                                   SK64_MARIO_SCALE * (matrices[i][3][axis] - pivot[axis]);
         }
+        if (state == BS_98_WALK_DRONE) matrices[i][3][1] += sScriptedFloorLift;
     }
     FrameInterpolation_RecordOpenChild("SK64Mario", 0);
     for (u32 i = 0; i < sDrawCount; ++i) {

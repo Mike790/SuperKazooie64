@@ -2,6 +2,7 @@
 #include "sk64.h"
 #include "sounds.h"
 #include "mario_animation_ids.h"
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -39,6 +40,8 @@ SpatialPartitionCell gStaticSurfacePartition[NUM_CELLS][NUM_CELLS];
 SpatialPartitionCell gDynamicSurfacePartition[NUM_CELLS][NUM_CELLS];
 static struct Surface* sSurfaces;
 static struct SurfaceNode* sNodes;
+static SK64FloorProbe sFloorProbe;
+static bool sProbeHostFloor;
 static struct Animation sAnimations[256];
 static void* sAnimationData[256];
 static int sAnimationsLoaded;
@@ -50,6 +53,29 @@ extern u32 gGlobalTimer;
 extern u16 gAreaUpdateCounter;
 void adjust_analog_stick(struct Controller* controller);
 u32 determine_interaction(struct MarioState *m, struct Object *o);
+
+void sk64_set_floor_probe(SK64FloorProbe probe) { sFloorProbe = probe; }
+
+// The imported queries can keep the current floor while testing nearby positions.
+void sk64_check_host_floor(float x, float y, float z, float* height, struct Surface** floor) {
+    static struct Surface planes[16];
+    static unsigned nextPlane;
+    if (!sProbeHostFloor || !sFloorProbe) return;
+
+    float hit, normal[3];
+    float top = y + 56.0f;
+    float bottom = fmaxf(*height + 1.0f, y - 160.0f);
+    if (bottom >= top || !sFloorProbe(x, z, top, bottom, &hit, normal)) return;
+
+    struct Surface* plane = &planes[nextPlane++ % 16];
+    if (plane == gMarioState->floor) plane = &planes[nextPlane++ % 16];
+    plane->normal.x = normal[0];
+    plane->normal.y = normal[1];
+    plane->normal.z = normal[2];
+    plane->originOffset = -(x * normal[0] + hit * normal[1] + z * normal[2]);
+    *height = hit;
+    *floor = plane;
+}
 
 void play_sound(s32 soundBits, f32 *pos) {
     (void)pos;
@@ -203,7 +229,10 @@ int sk64_reset(float x, float y, float z, int16_t yaw) {
     vec3s_set(gMarioSpawnInfo->startPos, (s16)x, (s16)y, (s16)z);
     vec3s_set(gMarioSpawnInfo->startAngle, 0, yaw, 0);
     vec3f_set(gMarioObject->header.gfx.scale, 1, 1, 1);
-    init_mario_from_save_file(); init_mario();
+    init_mario_from_save_file();
+    sProbeHostFloor = true;
+    init_mario();
+    sProbeHostFloor = false;
     if (!gMarioState->floor) return 0;
     vec3f_set(gMarioState->pos, x, fmaxf(y, gMarioState->floorHeight), z);
     reset_camera(&sCamera);
@@ -250,7 +279,9 @@ int sk64_tick(const SK64Input* input, SK64State* output) {
     sWaterRegion[6] = (s16)input->waterHeight;
     gGlobalTimer++; gAreaUpdateCounter++;
     gCurrentObject = gMarioObject;
+    sProbeHostFloor = true;
     execute_mario_action(gMarioObject);
+    sProbeHostFloor = false;
     if (!gMarioState->floor) return 0;
     struct AnimInfo* a = &gMarioObject->header.gfx.animInfo;
     if (a->curAnim) { a->animFrame = geo_update_animation_frame(a, &a->animFrameAccelAssist); a->animTimer = gAreaUpdateCounter; }

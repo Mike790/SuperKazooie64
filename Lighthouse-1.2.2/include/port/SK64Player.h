@@ -7,6 +7,7 @@ bool sk64Player_update(void);
 bool sk64Player_playHurtSound(void);
 bool sk64Player_getGrounded(bool *grounded);
 void sk64Player_updateHostFloor(void);
+void sk64Player_updateScriptedFloor(void);
 bool sk64Player_getHitbox(ActorMarker *marker, enum hitbox_e *hitbox);
 bool sk64Player_groundPoundImpact(void);
 bool sk64Player_getContactPoint(f32 position[3], s32 probe);

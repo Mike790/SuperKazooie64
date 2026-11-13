@@ -57,6 +57,15 @@ for path in files:
     }
 ''' + data[end:]
         data = data.replace('find the first floor under a given point', 'find the highest floor under a given point')
+        floor_query = data.index('f32 find_floor(f32 xPos,')
+        data = data[:floor_query] + '''void sk64_check_host_floor(f32 x, f32 y, f32 z, f32 *height, struct Surface **floor);
+
+''' + data[floor_query:]
+        start = data.index('    *pfloor = floor;', floor_query)
+        data = data[:start] + '''    if (!gCheckingSurfaceCollisionsForCamera) {
+        sk64_check_host_floor(xPos, yPos, zPos, &height, &floor);
+    }
+''' + data[start:]
     if relative.as_posix() == 'src/game/mario_step.c':
         # Scale only body clearance for Banjo's doorways, leaving move physics intact.
         data = '#include "sk64.h"\n' + data
