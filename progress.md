@@ -1,5 +1,10 @@
 # Super Kazooie 64 progress
 
+## 2026-11-13 · Windows x64 release
+
+- Packaged a prebuilt Lighthouse executable and SM64 runtime for the v0.1.0 preview. `Play.cmd` prepares local game data with the bundled tools and launches the game.
+- Verified asset setup, Banjo archive import, and game startup from a freshly extracted ZIP. The bundled converter also generated both sound banks from legacy Banjo data.
+
 ## 2026-11-13 · Closed doors and room-entry animations
 
 - Mario's wall checks now sweep against live Lighthouse props, including moving doors. In Gobi's Valley, the closed Sun Door stopped Mario. After the door opened, the same input took him through the normal entrance into the Memory Game pyramid.

@@ -12,14 +12,16 @@ ROOT = Path(__file__).resolve().parent.parent
 LEGACY_VERSION = struct.pack(">HHH", 1, 1, 0)
 HOST_VERSION = struct.pack(">HHH", 1, 2, 2)
 REQUIRED_BANKS = {"assets/sfx_bank", "assets/instrument_bank"}
+SOUNDFONT = ROOT / "Lighthouse-1.2.2/assets/yaml/us/rev0/soundfont.yaml"
+TORCH = ROOT / ".build/lighthouse/TorchExternal/src/TorchExternal-build/torch.exe"
 
 
-def build_audio_archive(source, workdir):
+def build_audio_archive(source, workdir, torch, soundfont_path):
     # Torch takes an N64-format buffer. Populate only the header and the two
     # banks already present as raw blobs in Lighthouse's legacy archive.
     buffer = bytearray(64)
     buffer[:4] = bytes.fromhex("80371240")
-    soundfont = (ROOT / "Lighthouse-1.2.2/assets/yaml/us/rev0/soundfont.yaml").read_text()
+    soundfont = soundfont_path.read_text()
     banks = ((0xD846C0, 0xD954B0, 0x10DF0), (0xEA3EB0, 0xEADE60, 0x9FB0))
     for index, (old_ctl, old_tbl, old_size) in enumerate(banks, 1):
         for kind, old_offset in (("ctl", old_ctl), ("tbl", old_tbl)):
@@ -49,15 +51,13 @@ def build_audio_archive(source, workdir):
     output:
       binary: migrated-audio.o2r
 """)
-    torch = ROOT / ".build/lighthouse/TorchExternal/src/TorchExternal-build/torch.exe"
     subprocess.run([torch, "o2r", input_path, "-s", workdir, "-d", workdir, "-S", "soundfont.yaml"],
                    cwd=workdir, check=True)
     return workdir / "migrated-audio.o2r"
 
 
-def main():
-    installed = ROOT / "BanjoKazooie-Lighthouse/bk.o2r"
-    staged = ROOT / "playable/bk.o2r"
+def main(installed=ROOT / "BanjoKazooie-Lighthouse/bk.o2r", staged=ROOT / "playable/bk.o2r",
+         torch=TORCH, soundfont=SOUNDFONT):
     if not installed.exists() and staged.exists():
         with ZipFile(staged) as source:
             if source.read("portVersion")[:4] == HOST_VERSION[:4] and REQUIRED_BANKS <= set(source.namelist()):
@@ -66,15 +66,16 @@ def main():
     with ZipFile(installed) as source:
         version = source.read("portVersion")
         if version[:4] == HOST_VERSION[:4] and REQUIRED_BANKS <= set(source.namelist()):
-            shutil.copyfile(installed, staged)
+            if installed.resolve() != staged.resolve():
+                shutil.copyfile(installed, staged)
             return
         if version != LEGACY_VERSION:
             raise ValueError("Expected a Lighthouse 1.2 archive or a legacy 1.1.0 archive with raw soundfonts")
 
-        with TemporaryDirectory(dir=ROOT / ".build", prefix="bk-audio-") as directory:
+        with TemporaryDirectory(dir=staged.parent, prefix="bk-audio-") as directory:
             workdir = Path(directory)
             converted = workdir / "bk.o2r"
-            with ZipFile(build_audio_archive(source, workdir)) as audio:
+            with ZipFile(build_audio_archive(source, workdir, torch, soundfont)) as audio:
                 if not REQUIRED_BANKS <= set(audio.namelist()):
                     raise ValueError("Torch output is missing the converted soundfont banks")
                 with ZipFile(converted, "w", ZIP_DEFLATED) as target:

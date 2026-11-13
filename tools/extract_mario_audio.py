@@ -86,9 +86,9 @@ def resample(pcm, pitch):
     return result
 
 
-def main():
-    output = ROOT / "playable/mario-sounds.bin"
-    with ZipFile(ROOT / "SuperMario64-Ghostship/sm64.o2r") as archive:
+def main(archive_path=ROOT / "SuperMario64-Ghostship/sm64.o2r", out=ROOT / "playable"):
+    output = out / "mario-sounds.bin"
+    with ZipFile(archive_path) as archive:
         paths = {}
         for name in archive.namelist():
             if name.startswith(SAMPLES):

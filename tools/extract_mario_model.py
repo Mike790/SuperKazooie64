@@ -108,10 +108,9 @@ def copy_display_resources(source, target, paths, required):
     return len(copied)
 
 
-def main():
-    out = ROOT / "playable"
+def main(archive=ROOT / "SuperMario64-Ghostship/sm64.o2r", out=ROOT / "playable"):
     out.mkdir(exist_ok=True)
-    with ZipFile(ROOT / "SuperMario64-Ghostship/sm64.o2r") as source:
+    with ZipFile(archive) as source:
         paths = {crc64(name): name for name in source.namelist() if name.startswith(PREFIX)}
         joints, draws = [], []
         nodes = read_layout(source, PREFIX + "geo/mario_geo_load_body")
