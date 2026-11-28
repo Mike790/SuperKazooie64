@@ -407,12 +407,17 @@ int sk64_sample_pose(const SK64Joint* joints, uint32_t count, float matrices[][4
 int sk64_sample_host_pose(const SK64Joint* joints, uint32_t count, float matrices[][4][4],
                          SK64HostPose pose, const float position[3], int16_t yaw, float elapsed) {
     static const u16 ids[] = {MARIO_ANIM_IDLE_HEAD_CENTER, MARIO_ANIM_WALKING, MARIO_ANIM_BACKWARD_KB,
-                              MARIO_ANIM_DYING_ON_BACK, MARIO_ANIM_BACKWARDS_WATER_KB, MARIO_ANIM_STAR_DANCE};
+                              MARIO_ANIM_DYING_ON_BACK, MARIO_ANIM_BACKWARDS_WATER_KB, MARIO_ANIM_STAR_DANCE,
+                              MARIO_ANIM_DROWNING_PART1, MARIO_ANIM_IDLE_ON_POLE,
+                              MARIO_ANIM_CLIMB_UP_POLE, MARIO_ANIM_SINGLE_JUMP};
     if ((unsigned)pose >= sizeof(ids)/sizeof(*ids)) return 0;
     const struct Animation* animation = GameEngine_LoadAnimation(ids[pose]);
     if (!animation || !animation->values || animation->loopEnd <= 0) return 0;
     int frame = animation->startFrame + (int)elapsed;
-    if (frame >= animation->loopEnd) {
+    if (pose == SK64_HOST_CLIMB_MOVE) {
+        float phase = fmaxf(0.0f, fminf(1.0f, elapsed));
+        frame = animation->loopStart + (int)(phase * (animation->loopEnd - animation->loopStart - 1));
+    } else if (frame >= animation->loopEnd) {
         if ((animation->flags & ANIM_FLAG_NOLOOP) || animation->loopStart >= animation->loopEnd) {
             frame = animation->loopEnd - 1;
         } else {

@@ -100,7 +100,7 @@ static BlockInfo blockInfo[PRESET_SECTION_MAX] = {
 };
 
 std::string FormatPresetPath(std::string name) {
-    return spdlog::fmt_lib::format("{}/{}.json", presetFolder, SanitizeFilename(name));
+    return fmt::format("{}/{}.json", presetFolder, SanitizeFilename(name));
 }
 
 void applyPreset(std::string presetName, std::vector<PresetSection> includeSections) {
@@ -143,7 +143,7 @@ void applyPreset(std::string presetName, std::vector<PresetSection> includeSecti
                     }
 
                     Ship::Context::GetRawInstance()->GetConfig()->SetBlock(
-                        spdlog::fmt_lib::format("{}.{}", "CVars", item.key()), block);
+                        fmt::format("{}.{}", "CVars", item.key()), block);
                     Ship::Context::GetRawInstance()->GetConsoleVariables()->Load();
                 }
             }
@@ -174,7 +174,7 @@ void DrawPresetSelector(std::vector<PresetSection> includeSections, std::string 
         ImGui::PopStyleColor();
         return;
     }
-    std::string selectorCvar = spdlog::fmt_lib::format(CVAR_GENERAL("{}SelectedPreset"), presetLoc);
+    std::string selectorCvar = fmt::format(CVAR_GENERAL("{}SelectedPreset"), presetLoc);
     std::string currentIndex = CVarGetString(selectorCvar.c_str(), includedPresets[0].c_str());
     if (!presets.contains(currentIndex)) {
         currentIndex = *includedPresets.begin();
@@ -327,7 +327,7 @@ void DrawEditPresetPopup() {
         (newPresetName.empty() ? "Preset name is empty"
                                : (noneSelected ? "No sections selected" : "Preset name already exists"));
     for (int i = PRESET_SECTION_SETTINGS; i < PRESET_SECTION_MAX; i++) {
-        UIWidgets::Checkbox(spdlog::fmt_lib::format("Save {}", blockInfo[i].names[0]).c_str(), &saveSection[i],
+        UIWidgets::Checkbox(fmt::format("Save {}", blockInfo[i].names[0]).c_str(), &saveSection[i],
                             UIWidgets::CheckboxOptions().Color(THEME_COLOR).Padding({ 6.0f, 6.0f }));
     }
     if (UIWidgets::Button(
@@ -448,7 +448,7 @@ void PresetsCustomWidget(WidgetInfo& info) {
         ImGui::TableNextColumn();
         for (int i = PRESET_SECTION_SETTINGS; i < PRESET_SECTION_MAX; i++) {
             ImGui::TableNextColumn();
-            ImGui::Button(spdlog::fmt_lib::format("{}##header{}", blockInfo[i].icon, blockInfo[i].names[1]).c_str());
+            ImGui::Button(fmt::format("{}##header{}", blockInfo[i].icon, blockInfo[i].names[1]).c_str());
             UIWidgets::Tooltip(blockInfo[i].names[0].c_str());
         }
         UIWidgets::PopStyleButton();

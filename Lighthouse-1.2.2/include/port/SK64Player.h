@@ -4,6 +4,7 @@
 void sk64Player_reset(void);
 void sk64Player_unlockProgression(enum map_e map);
 bool sk64Player_update(void);
+bool sk64Player_getWaterState(enum bswatergroup_e *state);
 bool sk64Player_playHurtSound(void);
 bool sk64Player_getGrounded(bool *grounded);
 void sk64Player_updateHostFloor(void);

@@ -97,7 +97,8 @@ set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} "${CMAKE_SOURCE_DIR}/cmake/modules/")
 set(YAML_CPP_STATIC_DEFINE ON)
 add_compile_definitions(YAML_CPP_STATIC_DEFINE)
 
-if (WIN32)
+option(SK64_USE_INSTALLED_DEPENDENCIES "Use dependencies already installed through the CMake toolchain" OFF)
+if (WIN32 AND NOT SK64_USE_INSTALLED_DEPENDENCIES)
 include(cmake/automate-vcpkg.cmake)
 set(VCPKG_TRIPLET x64-windows-static)
 set(VCPKG_TARGET_TRIPLET x64-windows-static)
@@ -379,7 +380,8 @@ option(SK64_TRANSPLANT "Build the Super Kazooie 64 player adapter" OFF)
 if(SK64_TRANSPLANT)
     add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../sm64" "${CMAKE_BINARY_DIR}/sm64")
     set_source_files_properties(
-        src/core2/ba/bsmethods.c src/core2/collision/hitboxdata.c src/core2/collision/climbsurface.c
+        src/core2/ba/bsmethods.c src/core2/ba/ba_lookdir.c
+        src/core2/collision/hitboxdata.c src/core2/collision/climbsurface.c
         src/core2/collision/dispatch.c
         src/core2/ba/model.c src/core2/ba/ba_hitbox.c src/core2/playerutils.c
         src/core2/map/gsworld.c src/core2/ba/basfx.c src/core2/ba/marker.c src/core2/bs/bbuster.c
@@ -458,7 +460,7 @@ elseif ("${CMAKE_CXX_COMPILER_ID}" MATCHES "GNU|Clang|AppleClang")
 endif()
 
 if(USE_NETWORKING)
-    if(MSVC)
+    if(MSVC AND NOT SK64_USE_INSTALLED_DEPENDENCIES)
         vcpkg_install_packages(sdl2-net)
     endif()
     find_package(SDL2_net REQUIRED)

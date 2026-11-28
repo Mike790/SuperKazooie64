@@ -11,6 +11,7 @@
 #include "core1/joy.h"
 #include "core2/core2.h"
 #include "core2/abilityprogress.h"
+#include "core2/ba/anim.h"
 #include "core2/ba/drone.h"
 #include "core2/ba/physics.h"
 #include "core2/gc/transition.h"
@@ -36,6 +37,7 @@ static double sAccumulator;
 static u16 sPendingPresses;
 static u16 sPreviousButtons;
 static enum bs_e sHostState;
+static enum bswatergroup_e sWaterState;
 static float sHostStateFrames;
 
 extern bool sk64Audio_play(u32 soundBits);
@@ -68,6 +70,7 @@ void sk64Player_reset(void) {
     sGameplayPlayer = false;
     sRenderFloorLift = 0.0f;
     sHostState = BS_0_NONE;
+    sWaterState = BSWATERGROUP_0_NONE;
     sHostStateFrames = 0.0f;
 }
 
@@ -152,6 +155,18 @@ static float waterHeight(float position[3]) {
     float normal[3];
     BKCollisionTriangle *hit = mapModel_intersectLine(start, end, normal, 0xf800ff0f);
     return hit && (hit->flags & 0x001e0000) ? end[1] : NO_WATER;
+}
+
+static enum bswatergroup_e waterState(float height, float surface) {
+    if (surface == NO_WATER || height >= surface - 10.0f) return BSWATERGROUP_0_NONE;
+    // SM64 holds Mario's feet below the surface even when his head is above it.
+    return height < surface - 140.0f ? BSWATERGROUP_2_UNDERWATER : BSWATERGROUP_1_SURFACE;
+}
+
+bool sk64Player_getWaterState(enum bswatergroup_e *state) {
+    if (!sActive || !marioControlsState(bs_getState())) return false;
+    *state = sWaterState;
+    return true;
 }
 
 static int probeHostFloor(float x, float z, float top, float bottom, float *height, float normal[3]) {
@@ -336,6 +351,7 @@ bool sk64Player_update(void) {
     float offset[3];
     for (int axis = 0; axis < 3; ++axis) offset[axis] = position[axis] - sMario.position[axis];
     bool starting = !sActive || offset[0]*offset[0] + offset[1]*offset[1] + offset[2]*offset[2] > 64.0f*64.0f;
+    float surface = waterHeight(position);
     if (starting) {
         s16 angle = (s16)(s32)(yaw_get() * (65536.0f / 360.0f));
         if (!sk64_reset(position[0], position[1], position[2], angle)) {
@@ -348,7 +364,8 @@ bool sk64Player_update(void) {
         float velocity[3];
         baphysics_get_velocity(velocity);
         for (int axis = 0; axis < 3; ++axis) velocity[axis] /= 30.0f;
-        sk64_resume_motion(velocity, waterHeight(position));
+        sk64_resume_motion(velocity, surface);
+        sWaterState = waterState(position[1], surface);
     } else {
         sk64_translate(offset, &sMario);
         sAccumulator = fmin(sAccumulator + time_getDelta(), 4.0 * kTick);
@@ -360,13 +377,19 @@ bool sk64Player_update(void) {
     sPreviousButtons = input.buttons;
     while (sAccumulator >= kTick) {
         bool wasGrounded = sMario.grounded;
-        input.waterHeight = waterHeight(position);
+        input.waterHeight = surface;
         input.buttons = sPreviousButtons | sPendingPresses;
         if (!sk64_tick(&input, &sMario)) {
             sActive = false;
             return false;
         }
         memcpy(position, sMario.position, sizeof(position));
+        surface = waterHeight(position);
+        enum bswatergroup_e nextWaterState = waterState(position[1], surface);
+        if (sWaterState == BSWATERGROUP_0_NONE && nextWaterState != BSWATERGROUP_0_NONE) {
+            func_8030E760(SFX_F_SMALL_WATER_SPLASH, 1.0f, 32000);
+        }
+        sWaterState = nextWaterState;
         if (!wasGrounded && sMario.grounded && sk64_attack_at(position) == SK64_ATTACK_GROUND_POUND) {
             sGroundPoundImpact = true;
         }
@@ -504,11 +527,24 @@ bool sk64Player_draw(Gfx **gfx, Mtx **mtx, const f32 origin[3]) {
     enum bs_e state = bs_getState();
     if (!sActive || !marioControlsState(state) || !sk64_sample_pose(sJoints, MARIO_JOINT_COUNT, matrices)) {
         SK64HostPose pose = SK64_HOST_IDLE;
+        float animationTime = state == sHostState ? sHostStateFrames : 0.0f;
         switch (state) {
             case BS_E_OW: case BS_56_RECOIL: case BS_3D_FALL_TUMBLING: pose = SK64_HOST_HURT; break;
-            case BS_41_DIE: case BS_54_SWIM_DIE: pose = SK64_HOST_DEATH; break;
+            case BS_41_DIE: pose = SK64_HOST_DEATH; break;
+            case BS_54_SWIM_DIE: pose = SK64_HOST_DROWN; break;
             case BS_7F_DIVE_OW: pose = SK64_HOST_WATER_HURT; break;
             case BS_44_JIG_JIGGY: case BS_34_JIG_NOTEDOOR: pose = SK64_HOST_CELEBRATE; break;
+            case BS_4F_CLIMB_IDLE: case BS_9E_CLIMB_LOCKED:
+                pose = SK64_HOST_CLIMB_IDLE;
+                break;
+            case BS_50_CLIMB_MOVE:
+                pose = SK64_HOST_CLIMB_MOVE;
+                animationTime = baanim_getTimer();
+                if (baphysics_get_vertical_velocity() < 0.0f) animationTime = 1.0f - animationTime;
+                break;
+            case BS_51_CLIMB_EXIT:
+                pose = SK64_HOST_CLIMB_EXIT;
+                break;
             default:
                 if (baphysics_get_horizontal_velocity() > 30.0f) {
                     pose = SK64_HOST_WALK;
@@ -520,7 +556,7 @@ bool sk64Player_draw(Gfx **gfx, Mtx **mtx, const f32 origin[3]) {
         playerPosition_get(pivot);
         s16 angle = (s16)(s32)(yaw_get() * (65536.0f / 360.0f));
         if (!sk64_sample_host_pose(sJoints, MARIO_JOINT_COUNT, matrices, pose,
-                                  pivot, angle, state == sHostState ? sHostStateFrames : 0.0f)) return false;
+                                  pivot, angle, animationTime)) return false;
     } else {
         memcpy(pivot, sMario.position, sizeof(pivot));
     }

@@ -57,7 +57,11 @@ typedef enum {
     SK64_HOST_HURT,
     SK64_HOST_DEATH,
     SK64_HOST_WATER_HURT,
-    SK64_HOST_CELEBRATE
+    SK64_HOST_CELEBRATE,
+    SK64_HOST_DROWN,
+    SK64_HOST_CLIMB_IDLE,
+    SK64_HOST_CLIMB_MOVE,
+    SK64_HOST_CLIMB_EXIT
 } SK64HostPose;
 
 SK64_API unsigned sk64_abi_version(void);
@@ -70,6 +74,7 @@ SK64_API int sk64_tick(const SK64Input*, SK64State*);
 SK64_API void sk64_set_health(int16_t health);
 SK64_API void sk64_set_action(uint32_t action);
 SK64_API int sk64_sample_pose(const SK64Joint* joints, uint32_t count, float matrices[][4][4]);
+// elapsed is in animation frames, except CLIMB_MOVE, which takes a normalized cycle phase.
 SK64_API int sk64_sample_host_pose(const SK64Joint* joints, uint32_t count, float matrices[][4][4],
                                  SK64HostPose pose, const float position[3], int16_t yaw, float elapsed);
 SK64_API void sk64_resume_motion(const float velocity[3], float waterHeight);

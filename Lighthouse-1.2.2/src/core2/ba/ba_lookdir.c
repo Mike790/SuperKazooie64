@@ -12,6 +12,7 @@
 
 #include "core2/snackerctl.h"
 #include "port/ShipUtils.h"
+#include "port/SK64Player.h"
 
 extern bool player_isInHorizontalRadius(f32[3], f32);
 extern bool player_isInVerticalRange(f32[3], f32);
@@ -531,6 +532,10 @@ enum bsgroup_e player_movementGroup(void) {
    
 
 enum bswatergroup_e player_getWaterState(void) {
+#ifdef SK64_TRANSPLANT
+    enum bswatergroup_e marioState;
+    if (sk64Player_getWaterState(&marioState)) return marioState;
+#endif
     enum bswatergroup_e state_id;
 
     state_id = bs_getState();
